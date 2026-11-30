@@ -2240,3 +2240,39 @@ M46 给截图 spec 追加了 `/abilities`，但 stub 没有 `GET /api/resources/
 （76）、`proxy/shell.rs`（75）。要推到 100% 必须先做两件事：给 `tauri` 加 `test` feature 并用
 mock 运行时驱动 setup/菜单，以及把 `keyring` 与 updater 的网络收进可注入的 trait——这是独立
 一轮的改造，不在本轮半途改动内核。本轮未提交任何 Rust 变更。
+
+## M52 — stub 路由逐条探针与机器码闸门（2026-11-30）
+
+stub 有 79 条路由，但没有任何一条断言保证「每条路由都有人打过」：契约 spec 只覆盖挂载时用到的
+那批端点，其余（沙箱续租/释放、调度改删跑、工单取消/交回、通道删除/webhook、文件删除……）只靠
+旅程里偶然的点击，某个端点悄悄退化成 404 也没人发现。本轮把「stub 对外承诺的路由」变成一张
+可枚举、可逐条执行的表。
+
+### 1. 一条路由一个探针
+
+- 新增 `desktop/e2e/contract/route-probes.mjs`：79 条路由各一条探针，写方法、具体路径，以及
+  该屏真正读取的状态与信封（`expect.keys` / `array` / `null`）；4 条 SSE 路由标 `stream`，
+  2 条上传路由用 `form` 描述 multipart 字段。
+- `probesByRoute(routeKeys)` 用 stub 自己的正则解析，按 `route()` 的**首个命中**语义匹配：漏探针
+  记 `missing`，探针指不到任何路由记 `stale`。路由表顺序是有语义的（`GET /api/sandboxes/stats`
+  也符合 `GET /api/sandboxes/{id}`），所以顺序被改坏会体现为 `missing` 而不是「碰巧还绿」。
+- `specs/stub-contract.spec.js` 新增一条用例，把 79 条探针逐条打到真 socket，每条前
+  `POST /__e2e/reset`，因此删除类探针不会污染后续。
+- `desktop/tests/e2e-route-probes.spec.js`（无 socket）钉住三件事：真表与真路由一一对应、
+  漏/悬空/方法不符/遮蔽各自的报告、每条探针都带断言。
+
+### 2. 机器码不得越过码表
+
+新增静态用例（`desktop/tests/e2e-contract.spec.js`）：把 `stub/routes.mjs` 的 `code('…')`、
+`stub/scenarios.mjs` 的故障码与 `ERROR_CONTRACT` 的码全部取出，要求都在
+`web/src/lib/errors.js` 的 `CODE_KEYS` 里。否则界面会掉到机器拼写，而旅程里断言「本地化文案」
+实际断的是拼写——那是把 bug 写进断言。当前 21 个 stub 码 + 故障码全部命中（码表 131 条）。
+
+### 3. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd desktop && bun run test:coverage` | **25 spec / 487 用例全绿**，四项 **100%**（3476 语句、1282 分支、255 函数） |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | **2 文件 / 16 用例全绿**，退出码 0（新增的探针用例 589ms） |
+
+未改动 `src-tauri` 与 `web/`；`AGENTS.md`、`desktop/e2e/README.md` 同步了数字与「加路由必须加探针」。

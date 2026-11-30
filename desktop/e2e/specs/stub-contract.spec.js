@@ -6,6 +6,7 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
+import { ROUTE_PROBES } from '../contract/route-probes.mjs'
 
 const { info } = e2eContext()
 const base = info.stubUrl
@@ -42,6 +43,46 @@ async function readSseFrames(path, expectedFrames, timeoutMs = 4000) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * Sends the request a single route probe describes. The four streaming routes
+ * are only checked for the headers the event source needs; the body is dropped
+ * immediately so the stub is not left holding a stream open.
+ */
+async function callProbe(probe) {
+  if (probe.stream) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 4000)
+    try {
+      const res = await fetch(`${base}${probe.path}`, {
+        signal: controller.signal, headers: { accept: 'text/event-stream' },
+      })
+      const streaming = (res.headers.get('content-type') || '').includes('text/event-stream')
+      await res.body?.cancel().catch(() => {})
+      return { status: res.status, streaming }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  let init
+  if (probe.form) {
+    const form = new FormData()
+    form.append(probe.form.field, new Blob([new Uint8Array(probe.form.bytes || 8)]), probe.form.name)
+    init = { method: probe.method, body: form }
+  } else if (probe.method === 'GET' || probe.method === 'DELETE') {
+    init = { method: probe.method }
+  } else {
+    init = {
+      method: probe.method, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(probe.body || {}),
+    }
+  }
+  const res = await fetch(`${base}${probe.path}`, init)
+  const text = await res.text()
+  let body = null
+  try { body = text ? JSON.parse(text) : null } catch { body = text }
+  return { status: res.status, body, streaming: false }
 }
 
 describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contract', () => {
@@ -257,6 +298,25 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     const again = await post('/api/connectors/approvals/approval-1/approve', {})
     expect(again.status).toBe(409)
     expect((await again.json()).code).toBe('connector_approval_closed')
+  })
+
+  it('answers every route it publishes with the status and envelope the screen reads', async () => {
+    for (const probe of ROUTE_PROBES) {
+      await post('/__e2e/reset', {})
+      const label = `${probe.method} ${probe.path}`
+      const answer = await callProbe(probe)
+      if (probe.stream) {
+        expect(answer.status, label).toBe(200)
+        expect(answer.streaming, label).toBe(true)
+        continue
+      }
+      expect(answer.status, label).toBe(probe.expect.status)
+      if (probe.expect.null) expect(answer.body, label).toBeNull()
+      if (probe.expect.array) expect(Array.isArray(answer.body), label).toBe(true)
+      for (const key of probe.expect.keys || []) {
+        expect(answer.body, `${label} should carry ${key}`).toHaveProperty(key)
+      }
+    }
   })
 
   it('logs only method / path / status / time, never bodies or credentials', async () => {

@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 130 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 131 cases.
 
 ## Architecture
 
@@ -94,7 +94,7 @@ make e2e-tools  # skips if already installed; no repeated network
 make e2e-build
 
 # Server-contract only (no Rust toolchain / WebDriver needed):
-# stub-contract + cross-repo-contract, 15 cases.
+# stub-contract + cross-repo-contract, 16 cases.
 make e2e-contract
 
 # Real agenthub, error contract only (no desktop binary / WebDriver needed):
@@ -150,11 +150,11 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 130 cases)
+## Case matrix (16 specs / 131 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
-| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs | all endpoints 200, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId` | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, error field names, limits |
+| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId` | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, error field names, limits |
 | `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; all read `contract/error-contract.mjs` |
 | `connect` | F1 connect page, healthz probe, cert toggle, 13 languages / RTL, preferences | successful probe and saved address, 13-language table, `ar` sets `dir=rtl` | empty / invalid / unreachable address each with localized message |
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
@@ -182,6 +182,20 @@ skip) are covered by the existing `#[cfg(test)]` pure-function cases in
 `desktop/src-tauri/src/{notify,tray,single,upgrade}/*.rs`; this suite is responsible for
 pinning the observable parts of those behaviors on a real process (HTTP responses,
 unchanged hash, process exit code, badge value).
+
+## Route probes
+
+`contract/route-probes.mjs` holds one request per route the stub publishes: method,
+concrete path, and the status / envelope the screen reads. Two layers consume it —
+`desktop/tests/e2e-route-probes.spec.js` (no socket) fails when a route has no probe,
+a probe fits no route, or table order shadows a route; `specs/stub-contract.spec.js`
+runs every probe over a real socket and resets the fixtures before each one.
+
+So a new stub endpoint means a new probe, in the same commit. A route that returns an
+envelope (`{ tasks }`, `{ deliveries }`) declares `expect.keys`; the four SSE routes
+carry `stream: true` and the two uploads describe their multipart field via `form`.
+Every machine code a stub handler can emit must also exist in `web/src/lib/errors.js`'s
+`CODE_KEYS`, which `desktop/tests/e2e-contract.spec.js` checks statically.
 
 ## Dual-mode differences
 
@@ -318,7 +332,7 @@ hanging until the 120s startup timeout). Set `E2E_DRIVER_URL` to manage the driv
 
 ## Acceptance
 
-1. `make e2e-contract` is green on any machine (15 contract cases run for real: 12 in
+1. `make e2e-contract` is green on any machine (16 contract cases run for real: 13 in
    `stub-contract` + 3 in `cross-repo-contract`).
 2. The Linux CI `e2e` job passes all cases; `run.json`'s `status` is `finished` with
    `authoritative: true`. Because the job sets `E2E_REQUIRE_DESKTOP=1`, a preflight failure

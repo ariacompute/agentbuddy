@@ -7,8 +7,13 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ERROR_CONTRACT } from '../e2e/contract/error-contract.mjs'
 
 const E2E_ROOT = fileURLToPath(new URL('../e2e/', import.meta.url))
+const WORKBENCH_ERRORS = readFileSync(
+  fileURLToPath(new URL('../../web/src/lib/errors.js', import.meta.url)),
+  'utf8',
+)
 const helpers = readFileSync(join(E2E_ROOT, 'driver', 'helpers.mjs'), 'utf8')
 const specDir = join(E2E_ROOT, 'specs')
 const specs = readdirSync(specDir)
@@ -108,6 +113,18 @@ function wdFirstNames(src) {
   return names
 }
 
+/** Machine codes the workbench has a copy key for. */
+function localisedCodes(src) {
+  const open = src.indexOf('CODE_KEYS = {')
+  const close = src.indexOf('\n}', open)
+  return new Set([...src.slice(open, close).matchAll(/^\s{2}([a-z0-9_]+):/gm)].map((m) => m[1]))
+}
+
+/** Codes a stub source file can put on the wire, by handler and by scenario. */
+function emittedCodes(src) {
+  return [...src.matchAll(/code\('([a-z0-9_]+)'|code: '([a-z0-9_]+)'/g)].map((m) => m[1] || m[2])
+}
+
 describe('desktop E2E driver contract', () => {
   it('exports every helper the journeys import', () => {
     const exported = exportedNames(helpers)
@@ -151,6 +168,24 @@ describe('desktop E2E driver contract', () => {
     expect(code).toContain('`(//section)[1]`')
     expect(code).toContain('waitForText(wd, label)')
     expect(code).toContain('pageText(proxy)')
+  })
+
+  it('only sends machine codes the workbench can localise', () => {
+    // A code the stub invents but `errors.js` has no key for renders as its own
+    // spelling, so a journey asserting localised text would silently be
+    // asserting the machine code. `errors.js` is the table the server's codes
+    // are mirrored into (AGENTS.md: 131 entries), and it is the only place a
+    // code becomes a sentence.
+    const known = localisedCodes(WORKBENCH_ERRORS)
+    expect(known.size).toBeGreaterThan(100)
+    const emitted = [
+      ...emittedCodes(readFileSync(join(E2E_ROOT, 'stub', 'routes.mjs'), 'utf8')),
+      ...emittedCodes(readFileSync(join(E2E_ROOT, 'stub', 'scenarios.mjs'), 'utf8')),
+      ...Object.values(ERROR_CONTRACT).map((entry) => entry.code),
+    ]
+    expect(emitted.length).toBeGreaterThan(20)
+    const unlocalised = [...new Set(emitted)].filter((code) => !known.has(code))
+    expect(unlocalised, `codes with no copy key: ${unlocalised.join(', ')}`).toEqual([])
   })
 
   it('keeps the fault-injection vocabulary in sync with the stub', () => {

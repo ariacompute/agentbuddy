@@ -145,8 +145,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；24 spec / **482** 用例、
-  **3342** 语句、**1272** 分支、**254** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **487** 用例、
+  **3476** 语句、**1282** 分支、**255** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -176,6 +176,13 @@ desktop/
   （`E2E_BACKEND=live E2E_CONTRACT_ONLY=1`，无需 WebDriver/二进制），错误码表在
   `e2e/contract/error-contract.mjs`；CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`
   并跑这一组，跨仓库状态码/机器码漂移在 CI 就红，而不是等人工对照。
+- **stub 加路由必须同时加探针**：`e2e/contract/route-probes.mjs` 里一条路由一个探针
+  （方法 + 具体路径 + 断言的状态/信封），`desktop/tests/e2e-route-probes.spec.js` 在无 socket 的
+  情况下比对 `routeKeys()`：漏探针、探针指不到任何路由、或表序把某条路由遮蔽掉（`route()` 是
+  首个命中，`/api/sandboxes/stats` 也符合 `{id}`）都直接红；`specs/stub-contract.spec.js` 再把
+  79 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
+  `web/src/lib/errors.js` 的 `CODE_KEYS` 里（`desktop/tests/e2e-contract.spec.js` 静态校验），
+  否则界面会掉到机器拼写，而旅程断言「本地化文案」其实断的是拼写。
 - **测试不得留下全局状态**：任何 spec / 用例结束时必须复原它改过的东西——文件与目录、语言与主题、
   配置与环境变量、stub fixtures、WebView 路由与滚动位置、真实服务端写入的行。stub 用
   `POST /__e2e/reset` / `afterEach` 清理，live 用唯一 id 并在 `afterAll` 删除，失败路径也要清。
