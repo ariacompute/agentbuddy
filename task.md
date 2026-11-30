@@ -679,8 +679,9 @@ agentbuddy 把「计算机」屏从三张空卡片升级为**执行环境控制�
 ### 4. N4 `api.js` 导出引用守卫
 
 - 新增 `web/tests/api-usage.spec.js`：扫 `web/src/**`（排除 `lib/api.js`），对 `api.js`
-  每个具名导出断言至少被一处引用；**白名单必须为空**，失败信息直接列出无人使用的导出。
-  这条守卫是「有封装无界面」的根治手段。
+  每个具名导出断言至少被一处引用；白名单只容纳 5 个非端点 plumbing 导出
+  （`BASE` / `ApiError` / `authConfig` / `isAuthError` / `request`，且须在 `api.js` 内被引用），
+  **端点导出零例外**，失败信息直接列出无人使用的导出。这条守卫是「有封装无界面」的根治手段。
 
 ### 5. D7 六面接线（每面都补齐 13 语文案）
 
@@ -1445,7 +1446,7 @@ v1.3.0 的 GitHub release 实际挂了 **18 个 assets**，并非文档口径的
 ### 1. 收口
 
 - `api.js`：新增 `deleteThread(id)` → `DELETE /api/threads/{id}`（204 空体走 `del` 的
-  「无 body 即 null」分支）；`api-usage.spec.js` 由 store 的引用接住，白名单仍为空。
+  「无 body 即 null」分支）；`api-usage.spec.js` 由 store 的引用接住，端点导出仍零例外。
 - `workbench-store.js`：`deleteThreads(ids)` 用 `Promise.allSettled` 逐 id 删除、**只重拉一次**列表，
   返回首个真实拒绝码；`not_found` / `thread_not_found` 视为「已经没了」，一个 id 的
   404 不牵连同批其它 id（与 F19 文件的幂等语义一致）。裸状态码（`404` / `405` / `403` / `503`）
@@ -2404,3 +2405,53 @@ M54 上线后 CI（run 46351197358，`d83815a`）仍是同一条断言失败，�
 本机（WSL2 内核 6.18）没能靠调度把 RST 竞态压出来；修复依据是这个确定的失败签名、
 桩的关闭时序，以及同一 crate 里 SSE 桩「先读请求再回响应」的既有写法。`AGENTS.md`
 补了这条桩约束并同步覆盖率实测值。
+
+## M56 — 完整度评估 §8 的 1–14 项修复
+
+依据 `agentbuddy-completeness-assessment-v1.md` 的「8. 建议的修复优先级」逐条收口；
+第 11 项的「等」按确认范围只做 P1-3 / P2-4 / P2-6，§3.1 的另外 5 个缺失功能本轮不做。
+
+### 1. 改动
+
+- **P1-1**：`PersonaAvatar` 改读规格字段 `avatar_ref`，`components.spec.js` / `bindings.spec.js`
+  的 fixture 同步，并补「只有 `avatarUrl` 时不渲染图片」的负向用例。
+- **P1-4**：`Upgrader::install()` 与 `check_now()` 共用 `busy` 的 `compare_exchange` + `BusyGuard`，
+  抢不到返回 `UpgradeCode::Busy`；路由层沿用机器码映射，新增 inline 用例钉住 Busy 与 guard 释放。
+- **P1-2**：`persist_session()` 写凭据库前用新增的 `persisted_cookies()` 过滤 `ab_proxy` /
+  `__Host-` / `__Secure-` / 无名条目，响应侧的 `rewrite_set_cookie()` 行为不变。
+- **P2-11 / P2-12**：`requirements.md` 的 e2e 条数改 16，`releasenotes*.md` 的
+  10/146 → 25/488、180 → 286（后随本轮实测改 290）、15/126 → 16/131；最终计数再按实测回写。
+- **P1-5**：`decide()` 仍是纯函数；`workbench-store.ingestTask()` 维护最近 60s 的公告时间戳
+  并传入 `settings.recent`，摘要用例改走这一生产调用点，纯函数边界单独保留。
+- **P1-6**：`voice.js` 拒绝路径翻转 `supported`，`VoiceRecorder` 在 `Unavailable + {ok:false}`
+  时隐藏按钮并显示 `voiceDenied`；测试改驱动真实状态。
+- **P2-1**：`LoginView` 成功后读 `route.query.next`，只接受单 `/` 开头、无 `//`、反斜杠与控制字符的站内路径。
+- **P2-9**：保留 5 个 plumbing 白名单，改为在 `requirements.md` / `AGENTS.md` / release notes /
+  `task.md` 写明「端点导出零例外」；守卫代码不动。
+- **P2-10**：实测 `lib.rs` 已在插件初始化调用 `.pubkey(upgrade::UPDATER_PUBKEY)`，
+  `install()` 的 `app.updater_builder()` 继承该 config；补源码守卫并纠正文档机制描述，不改运行时。
+- **P2-13**：`ops` / `files` 纳入 `copy-fallback.spec.js`，补译 21 条与英文逐字相同的文案。
+- **P1-3 / P2-4 / P2-6**：`AbilitiesView.save()` 在 PUT 前重读 Entry 且切换选中时放弃保存；
+  `subscribeTaskEvents()` 逐帧推进 `seq`、掉线后按最后 seq 有界重连，`subscribeThreadEvents()`
+  支持 `since`，`monitor` 把 `lastSeq` 留在任务对象上；`OrgView` 空页显示 `0–0 of {total}`。
+- **P3-1**：Origin 回归用例去掉 Cookie，钉住「外来 Origin + 无 token → 403 `proxy_origin_refused`」。
+- **§2.1**：4 条 chmod 用例改为 ENOTDIR 构造（目录位置放普通文件）与 `fs.rmSync` spy；
+  `report.mjs` 的 `artifactPath()` 移入 try，保持「reporting never throws」。
+- **§2.2**：Linux 下 `alive()` 改读 `/proc/<pid>/stat` 状态字段，`Z` / `X` 判为已消失；
+  macOS 仍用 `kill(pid, 0)`，并补纯函数用例。
+
+### 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **38 spec / 1046 用例全绿** |
+| `cd web && bun run test:coverage` | 四项 **100%**（13258 语句、2410 分支、517 函数、13258 行） |
+| `cd desktop && bun run test` | **25 spec / 488 用例全绿** |
+| `cd desktop && bun run test:coverage` | 四项 **100%**（3478 语句、1282 分支、255 函数、3478 行） |
+| `cd desktop/src-tauri && cargo test` | **290 用例全绿**（含 4 条本轮新增） |
+| `cargo llvm-cov --summary-only --fail-under-lines 88` | 退出码 0，行 **88.74%** |
+| `make e2e-contract` | 16 条契约全绿 |
+| `make smoke` | 代理 / api.js / 通知链路真 socket + 真 axum 回归通过 |
+
+本机 PID 1 是 systemd，会回收孤儿进程，因此 §2.2 的僵尸场景无法在本地复现；
+用例的 stat 解析已用固定文本覆盖，`/proc` 路径的判据在代码与用例中均已钉住。

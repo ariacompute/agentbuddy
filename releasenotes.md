@@ -106,9 +106,11 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   `/persona` was reachable by typing the URL and the knowledge screen did not
   exist at all. The sixteenth screen, Abilities, binds MCP servers and skill
   manuals to an agent and hands the resolved package over as a task (see §5).
-- **No orphan wrappers**: every named export of `lib/api.js` must be referenced by
-  at least one screen, enforced by `tests/api-usage.spec.js` with an empty
-  allow-list. `tests/round4.spec.js` pins each screen→endpoint pairing with both a
+- **No orphan endpoint wrappers**: every named endpoint export of `lib/api.js` must
+  be referenced by at least one screen, enforced by `tests/api-usage.spec.js`.
+  Its allow-list is limited to five non-endpoint plumbing exports (`BASE`, `ApiError`,
+  `authConfig`, `isAuthError`, `request`), each still used inside `api.js`; no
+  endpoint wrapper may be exempt. `tests/round4.spec.js` pins each screen→endpoint pairing with both a
   success and a failure case, so "the wrapper exists but nothing calls it" fails
   the build instead of hiding.
 - **Screen wiring**: the Org catalogue can register a resource from the UI
@@ -313,10 +315,10 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **38 spec files, 1005 cases**, all offline.
+  handler). **38 spec files, 1046 cases**, all offline.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (13069 statements, 2361 branches, 513 functions,
-  13069 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (13258 statements, 2410 branches, 517 functions,
+  13258 lines). No defensive arm is left untested and no file is excluded from the
   report.
 - **Assertions wait for effects, not for a tick.** One `flushPromises` after a
   click is a race the moment the machine is busy: the click's promise chain can
@@ -326,11 +328,11 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **10 spec files, 146 cases** over the icon encoder, the version
+  of trusting them: **25 spec files, 488 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included) and the
   entry-point helper — **100%** of statements, lines, branches and functions
-  (965 / 965 / 306 / 56), again with no exclusion. It needs no Rust toolchain, so
+  (3478 / 3478 / 1282 / 255), again with no exclusion. It needs no Rust toolchain, so
   CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
   `src-tauri/icons` holds exactly five entries: `tauri icon` leaves android/,
@@ -346,7 +348,7 @@ The node lives in the Rust process. The web view only reads its state through
   rewriting, streaming, the origin gate), config (language fallback, per-server
   session storage, the plaintext migration), i18n (every locale carries every key
   in English order, codes pinned to `web/src/lib/languages.js`) and the tray
-  mapping — 180 cases, including this round's tray badge (`badge_text` /
+  mapping — 290 cases, including this round's tray badge (`badge_text` /
   `title_for`: zero, `99+`, one assertion per language) and five for static
   file serving (the real `app_version_stamp()` shape instead of a copy of its
   format string; a client route answered with the shell and a **per-response**
@@ -360,7 +362,7 @@ The node lives in the Rust process. The web view only reads its state through
 - **The desktop lane drives the real client**: `desktop/e2e` launches the debug
   binary through `tauri-driver` and `WebKitWebDriver`, reads visible text and
   clicks elements, and asserts through the request log rather than through the
-  store — **15 spec files / 126 cases**, Linux is the authoritative platform and
+  store — **16 spec files / 131 cases**, Linux is the authoritative platform and
   any other host records itself as advisory. The stub behind it answers every
   endpoint the screens call, including the three this round added for abilities
   (one record, the resolved package, the delivery that answers a task id), and

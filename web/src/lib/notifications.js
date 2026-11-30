@@ -26,7 +26,7 @@ export function eventKey(event) {
   return `${id}:${state}`
 }
 
-function recentWithin(recent, now, windowMs) {
+export function recentWithin(recent, now, windowMs) {
   if (!Array.isArray(recent)) return []
   return recent.filter((at) => Number.isFinite(at) && now - at >= 0 && now - at < windowMs)
 }

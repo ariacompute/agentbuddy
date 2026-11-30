@@ -152,6 +152,43 @@ describe('AbilitiesView bindings', () => {
     expect(wrapper.text()).toContain('Bindings saved')
   })
 
+  it('reads the latest entry immediately before the whole-record PUT', async () => {
+    const { wrapper } = await mountView()
+    await selectFirst(wrapper)
+    await wrapper.findAll('.ability-row input')[0].setValue(false)
+    await flushPromises()
+
+    // The server changed the fields this screen never edits after selection.
+    getResource.mockResolvedValueOnce({
+      ...AGENT, visibility: 'private', metadata: { team: 'fresh' }, persona: { instructions: 'new instruction' },
+    })
+    await button(wrapper, 'Save bindings').trigger('click')
+    await vi.waitFor(() => expect(updateResource).toHaveBeenCalledTimes(1))
+
+    const [id, body] = updateResource.mock.calls[0]
+    expect(id).toBe('agent_1')
+    expect(body.visibility).toBe('private')
+    expect(body.metadata).toEqual({ team: 'fresh' })
+    expect(body.persona).toEqual({ instructions: 'new instruction' })
+    expect(body.kind_config.agent.mcp).toBeUndefined()
+  })
+
+  it('abandons a save when the selection changes during the pre-PUT read', async () => {
+    const { wrapper } = await mountView()
+    await selectFirst(wrapper)
+    let resolveRead
+    getResource.mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve }))
+    await wrapper.findAll('.ability-row input')[0].setValue(false)
+    await flushPromises()
+
+    const saving = wrapper.vm.save()
+    await wrapper.vm.selectAgent('agent_2')
+    await flushPromises()
+    resolveRead({ ...AGENT, visibility: 'private' })
+    await saving
+    expect(updateResource).not.toHaveBeenCalled()
+  })
+
   it('re-reads the package after a save, because it is derived from the bindings', async () => {
     const { wrapper } = await mountView()
     await selectFirst(wrapper)

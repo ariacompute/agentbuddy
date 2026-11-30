@@ -153,11 +153,17 @@ function clearAll() {
 
 async function save() {
   if (!entry.value || saving.value || !writeAllowed.value) return
+  const id = selectedId.value
   saving.value = true
   saveError.value = ''
   saved.value = false
   try {
-    const record = await updateResource(selectedId.value, withBindings(entry.value, draft.value))
+    // PUT replaces the whole record. Re-read immediately before it: the entry
+    // captured when the agent was selected may be stale in every field this
+    // screen does not edit (persona, visibility, namespace, metadata).
+    const latest = await getResource(id)
+    if (selectedId.value !== id) return
+    const record = await updateResource(id, withBindings(latest, draft.value))
     entry.value = record
     draft.value = bindingsOf(record)
     replaceAgent(record)

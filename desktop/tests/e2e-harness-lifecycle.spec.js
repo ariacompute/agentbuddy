@@ -169,12 +169,20 @@ describe('directories and json files', () => {
   it('shrugs when the tree cannot be removed', () => {
     const dir = tmpDir()
     fs.writeFileSync(path.join(dir, 'kept.txt'), 'x')
-    fs.chmodSync(dir, 0o555)
+    // chmod 0555 is not a refusal under root (CAP_DAC_OVERRIDE); inject the
+    // failure at the syscall instead so this case means the same thing for
+    // every user.
+    const rm = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+      const err = new Error('ENOTDIR: cannot remove')
+      err.code = 'ENOTDIR'
+      throw err
+    })
     try {
       expect(() => removeDir(dir)).not.toThrow()
       expect(fs.existsSync(path.join(dir, 'kept.txt'))).toBe(true)
     } finally {
-      fs.chmodSync(dir, 0o755)
+      rm.mockRestore()
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 

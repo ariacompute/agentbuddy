@@ -133,6 +133,31 @@ describe('workbench-store', () => {
       expect(s.notifications).toHaveLength(1)
     })
 
+    it('coalesces the ninth announcement in a minute into one digest', () => {
+      const s = useWorkbenchStore()
+      const now = 2_000_000
+      for (let i = 0; i < 8; i++) {
+        const note = s.ingestTask({ id: `t${i}`, status: { state: 'completed' } }, now + i)
+        expect(note.kind).toBe('result')
+      }
+      const digest = s.ingestTask({ id: 't8', status: { state: 'completed' } }, now + 8)
+      expect(digest.kind).toBe('digest')
+      expect(digest.titleKey).toBe('digestTitle')
+      expect(digest.body).toBe('9')
+      expect(digest.system).toBe(false)
+      // The eight individual results went to the shell; the digest stays in
+      // the in-app centre only.
+      expect(notifyShell).toHaveBeenCalledTimes(8)
+    })
+
+    it('opens a fresh digest window once a minute has passed', () => {
+      const s = useWorkbenchStore()
+      const now = 3_000_000
+      for (let i = 0; i < 8; i++) s.ingestTask({ id: `w${i}`, status: { state: 'completed' } }, now + i)
+      const later = s.ingestTask({ id: 'w8', status: { state: 'completed' } }, now + 60_000)
+      expect(later.kind).toBe('result')
+    })
+
     it('caps the notification list at 50', () => {
       const s = useWorkbenchStore()
       for (let i = 0; i < 60; i++) {

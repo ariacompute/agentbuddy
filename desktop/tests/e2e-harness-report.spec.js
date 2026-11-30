@@ -15,6 +15,19 @@ const report = await import('../e2e/harness/report.mjs')
 
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
 
+// A read-only directory still accepts writes from root (CAP_DAC_OVERRIDE).
+// Replacing the directory with a regular file makes every child write fail
+// with ENOTDIR for every user, which is the condition these cases mean to test.
+function occupyWithFile(dir) {
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.writeFileSync(dir, 'not a directory')
+}
+
+function restoreDirectory(dir) {
+  fs.rmSync(dir, { force: true })
+  fs.mkdirSync(dir, { recursive: true })
+}
+
 afterAll(() => {
   for (const dir of [artifactsDir, screenshotsDir]) {
     try { fs.chmodSync(dir, 0o755) } catch { /* may not exist */ }
@@ -129,11 +142,11 @@ describe('screenshots', () => {
 
   it('returns null instead of throwing when the directory refuses the write', () => {
     fs.mkdirSync(screenshotsDir, { recursive: true })
-    fs.chmodSync(screenshotsDir, 0o555)
+    occupyWithFile(screenshotsDir)
     try {
       expect(report.saveScreenshot(PNG, 'blocked')).toBeNull()
     } finally {
-      fs.chmodSync(screenshotsDir, 0o755)
+      restoreDirectory(screenshotsDir)
     }
   })
 })
@@ -141,27 +154,25 @@ describe('screenshots', () => {
 describe('unwritable artifacts directory', () => {
   it('swallows a failure to append an event or write the summary', () => {
     fs.mkdirSync(artifactsDir, { recursive: true })
-    // Remove the files first: an existing file is still writable inside a
-    // read-only directory, and the branch under test is "cannot create".
-    fs.rmSync(path.join(artifactsDir, 'events.jsonl'), { force: true })
-    fs.rmSync(path.join(artifactsDir, 'run.json'), { force: true })
-    fs.chmodSync(artifactsDir, 0o555)
+    // A file where the directory should be: mkdirSync and child writes both
+    // fail with ENOTDIR, even under a root user with DAC override.
+    occupyWithFile(artifactsDir)
     try {
       expect(() => report.appendEvent({ event: 'nope' })).not.toThrow()
       expect(() => report.writeRunSummary({ status: 'nope' })).not.toThrow()
       expect(fs.existsSync(path.join(artifactsDir, 'events.jsonl'))).toBe(false)
     } finally {
-      fs.chmodSync(artifactsDir, 0o755)
+      restoreDirectory(artifactsDir)
     }
   })
 
   it('swallows a failure to write a failure screenshot', () => {
     fs.mkdirSync(artifactsDir, { recursive: true })
-    fs.chmodSync(artifactsDir, 0o555)
+    occupyWithFile(artifactsDir)
     try {
       expect(report.saveFailureScreenshot(PNG, 'blocked')).toBeNull()
     } finally {
-      fs.chmodSync(artifactsDir, 0o755)
+      restoreDirectory(artifactsDir)
     }
   })
 })

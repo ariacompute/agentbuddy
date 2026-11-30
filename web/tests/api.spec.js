@@ -240,6 +240,7 @@ describe('api endpoint helpers', () => {
       this.closed = false
       this.onmessage = null
       FakeEventSource.last = this
+      ;(FakeEventSource.all ||= []).push(this)
     }
     addEventListener(type, fn) {
       ;(this._listeners[type] ||= []).push(fn)
@@ -260,6 +261,7 @@ describe('api endpoint helpers', () => {
     fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     vi.stubGlobal('EventSource', FakeEventSource)
+    FakeEventSource.all = []
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -485,6 +487,15 @@ describe('api endpoint helpers', () => {
     expect(handlers.error).toHaveBeenCalledWith(err)
   })
 
+  it('subscribeThreadEvents accepts a replay cursor while keeping the legacy handler shape', () => {
+    subscribeThreadEvents('t1', 12, { message: vi.fn() })
+    expect(FakeEventSource.last.url).toBe('/api/threads/t1/events?since=12')
+    subscribeThreadEvents('t1', 0, {})
+    expect(FakeEventSource.last.url).toBe('/api/threads/t1/events')
+    subscribeThreadEvents('t1', null)
+    expect(FakeEventSource.last.url).toBe('/api/threads/t1/events')
+  })
+
   it('subscribeRouterEvents replays from a seq and names the router event', () => {
     const handlers = { event: vi.fn(), error: vi.fn() }
     const handle = subscribeRouterEvents(42, handlers)
@@ -539,16 +550,70 @@ describe('api endpoint helpers', () => {
     expect(handlers.span).toHaveBeenCalledWith({ sp: 1 })
     emit(src, 'message', { m: 1 })
     expect(handlers.message).toHaveBeenCalledWith({ m: 1 })
+    emit(src, 'task_status_update', { seq: 42, s: 3 })
+    expect(handle.seq).toBe(42)
+    emit(src, 'task_status_update', { seq: 9, s: 4 })
+    expect(handle.seq).toBe(42)
     handle.close()
     expect(src.closed).toBe(true)
   })
 
   it('subscribeTaskEvents reports a stream error so the trace can reconnect', () => {
     const handlers = { status: vi.fn(), error: vi.fn() }
-    subscribeTaskEvents('t1', 0, handlers)
+    const handle = subscribeTaskEvents('t1', 0, handlers)
     const err = new Error('stream dropped')
     FakeEventSource.last.onerror(err)
     expect(handlers.error).toHaveBeenCalledWith(err)
+    handle.close()
+  })
+
+  it('subscribeTaskEvents replays from the last observed seq after a drop', () => {
+    vi.useFakeTimers()
+    try {
+      const handlers = { status: vi.fn(), error: vi.fn() }
+      const handle = subscribeTaskEvents('t1', 5, handlers)
+      emit(FakeEventSource.last, 'task_status_update', { seq: 11, status: { state: 'working' } })
+      FakeEventSource.last.onerror(new Error('stream dropped'))
+      expect(handlers.error).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1000)
+      expect(FakeEventSource.last.url).toBe('/api/tasks/t1/events?since=11')
+      expect(FakeEventSource.all).toHaveLength(2)
+
+      // A closed stream never reconnects, even with the timer already pending.
+      handle.close()
+      vi.advanceTimersByTime(2000)
+      expect(FakeEventSource.all).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('subscribeTaskEvents stops retrying after a bounded number of attempts', () => {
+    vi.useFakeTimers()
+    try {
+      const handle = subscribeTaskEvents('t1', 0, {})
+      for (let i = 0; i < 5; i++) {
+        FakeEventSource.last.onerror(new Error('still down'))
+        vi.advanceTimersByTime(1000)
+      }
+      // 1 initial + 3 bounded retries, then no more.
+      expect(FakeEventSource.all).toHaveLength(4)
+      handle.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('subscribeTaskEvents keeps a non-JSON frame and a non-numeric seq without throwing', () => {
+    const status = vi.fn()
+    const handle = subscribeTaskEvents('t1', undefined, { status })
+    expect(FakeEventSource.last.url).toBe('/api/tasks/t1/events')
+    const src = FakeEventSource.last
+    src._listeners.task_status_update[0]({ data: 'not json' })
+    expect(status).toHaveBeenCalledWith('not json')
+    emit(src, 'status', { seq: 'nope' })
+    expect(handle.seq).toBe(0)
+    handle.close()
   })
 
   it('subscribeTaskEvents keeps working when a handler is not supplied', () => {
@@ -561,6 +626,8 @@ describe('api endpoint helpers', () => {
     expect(status).toHaveBeenCalledWith({ s: 2 })
     expect(src._listeners.task_artifact_update).toBeUndefined()
     expect(src._listeners.message).toBeUndefined()
+    // The default `message` listener exists even when nobody subscribed to it.
+    expect(() => src.onmessage({ data: '{"m":9}' })).not.toThrow()
   })
 })
 

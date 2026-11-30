@@ -12,7 +12,7 @@ const entry = () => ({
   visibility: 'public',
   namespace: 'default',
   endpoint: 'https://agent.example',
-  persona: { instructions: 'be terse', avatarUrl: 'https://a.example/p.png' },
+  persona: { instructions: 'be terse', avatar_ref: 'https://a.example/p.png' },
   metadata: { team: 'ops' },
   health: 'healthy',
   kind_config: {
@@ -64,7 +64,7 @@ describe('withBindings', () => {
     expect(body.kind_config.agent.card_url).toBe('https://agent.example/card')
     expect(body.kind_config.agent.egress_allowlist).toEqual(['mcp.example'])
     expect(body.kind_config.sandbox).toEqual({ provider: 'local' })
-    expect(body.persona).toEqual({ instructions: 'be terse', avatarUrl: 'https://a.example/p.png' })
+    expect(body.persona).toEqual({ instructions: 'be terse', avatar_ref: 'https://a.example/p.png' })
     expect(body.metadata).toEqual({ team: 'ops' })
     expect(body.visibility).toBe('public')
     expect(body.endpoint).toBe('https://agent.example')

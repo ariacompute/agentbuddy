@@ -46,7 +46,10 @@ export function createRecorder({ getUserMedia, MediaRecorderImpl, upload, onStat
   let stream = null
   let recorder = null
   let chunks = []
-  const supported = typeof getUserMedia === 'function' && !!MediaRecorderImpl
+  // A denied permission is a runtime downgrade, not just a state: the button
+  // must disappear for the rest of this recorder's life or every click would
+  // be a silent no-op.
+  let supported = typeof getUserMedia === 'function' && !!MediaRecorderImpl
 
   if (!supported) {
     state = VoiceState.Unavailable
@@ -80,6 +83,7 @@ export function createRecorder({ getUserMedia, MediaRecorderImpl, upload, onStat
       setState(VoiceState.Recording)
     }).catch((err) => {
       console.error('agentbuddy: microphone denied', err)
+      supported = false
       setState(VoiceState.Unavailable, { ok: false })
     })
   }

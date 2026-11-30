@@ -367,6 +367,17 @@ impl Upgrader {
     /// Only runs after the user pressed "Upgrade now" in the settings screen.
     /// The plugin verifies the minisign signature before it runs an installer.
     pub async fn install(&self) -> Result<UpgradeState, UpgradeCode> {
+        // Checks and installs share one flag: a second install (or a check that
+        // started while an install was downloading) must not start another
+        // download or installer. `BusyGuard` releases it on every exit path.
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(UpgradeCode::Busy);
+        }
+        let _guard = BusyGuard { flag: self.busy.clone() };
         if UPDATER_PUBKEY.trim().is_empty() {
             return Err(UpgradeCode::NotConfigured);
         }
@@ -618,6 +629,24 @@ mod tests {
         assert!(json.get("current_version").is_none());
     }
 
+    /// The two consumers are easy to conflate: `tauri.conf.json` is only the
+    /// build-time signing check, while runtime verification comes from the
+    /// `UPDATER_PUBKEY` constant wired into the plugin in `lib.rs`. `install()`
+    /// intentionally reuses that plugin configuration via `updater_builder()`.
+    #[test]
+    fn runtime_verification_comes_from_the_wired_public_key() {
+        let wiring = include_str!("../lib.rs");
+        assert!(
+            wiring.contains(".pubkey(upgrade::UPDATER_PUBKEY)"),
+            "the plugin must verify updates with the injected public key"
+        );
+        let install = include_str!("mod.rs");
+        assert!(
+            install.contains("app.updater_builder()"),
+            "install must reuse the preconfigured plugin builder"
+        );
+    }
+
     #[test]
     fn an_unconfigured_public_key_never_installs() {
         // The constant is intentionally empty until a release key is generated;
@@ -639,5 +668,21 @@ mod tests {
         let config: SharedConfig = Arc::new(RwLock::new(AppConfig::default()));
         let upgrader = Upgrader::new(config, store, None);
         assert_eq!(upgrader.install().await.unwrap_err(), UpgradeCode::NotConfigured);
+    }
+
+    #[tokio::test]
+    async fn a_second_install_is_busy_and_the_guard_always_releases() {
+        let dir = std::env::temp_dir().join(format!("agentbuddy-upgrade-busy-{}", std::process::id()));
+        let store = Arc::new(ConfigStore::new(dir));
+        let config: SharedConfig = Arc::new(RwLock::new(AppConfig::default()));
+        let upgrader = Upgrader::new(config, store, None);
+        // A check or another install already owns the flag.
+        upgrader.busy.store(true, Ordering::SeqCst);
+        assert_eq!(upgrader.install().await.unwrap_err(), UpgradeCode::Busy);
+        assert!(upgrader.busy.load(Ordering::SeqCst), "the busy path must not clear another run's flag");
+
+        upgrader.busy.store(false, Ordering::SeqCst);
+        assert_eq!(upgrader.install().await.unwrap_err(), UpgradeCode::NotConfigured);
+        assert!(!upgrader.busy.load(Ordering::SeqCst), "the guard must release the flag on failure");
     }
 }

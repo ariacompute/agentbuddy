@@ -66,8 +66,10 @@ export function sanitizePath(name) {
 export function saveFailureScreenshot(base64, name) {
   if (!base64) return null
   const safe = sanitizePath(name)
-  const file = artifactPath(`failure-${safe}-${Date.now()}.png`)
   try {
+    // `artifactPath` creates the directory too: an unusable one must be
+    // swallowed just like a failed write, not thrown into the test runner.
+    const file = artifactPath(`failure-${safe}-${Date.now()}.png`)
     fs.writeFileSync(file, Buffer.from(base64, 'base64'))
     return file
   } catch {

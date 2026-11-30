@@ -73,13 +73,19 @@ describe('PersonaAvatar', () => {
     expect(wrapper.text()).toContain('AL')
     expect(wrapper.find('img').exists()).toBe(false)
   })
-  it('renders an image when avatarUrl is set', () => {
+  it('renders an image when the spec field avatar_ref is set', () => {
     const { wrapper } = mountWith(PersonaAvatar, {
-      props: { persona: { avatarUrl: 'ref://x' }, name: 'X' },
+      props: { persona: { avatar_ref: 'ref://x' }, name: 'X' },
     })
     const img = wrapper.find('img')
     expect(img.exists()).toBe(true)
     expect(img.attributes('src')).toBe('ref://x')
+  })
+  it('does not render an image for the legacy avatarUrl field', () => {
+    const { wrapper } = mountWith(PersonaAvatar, {
+      props: { persona: { avatarUrl: 'ref://legacy' }, name: 'X' },
+    })
+    expect(wrapper.find('img').exists()).toBe(false)
   })
   it('falls back to a single char for an empty name', () => {
     const { wrapper } = mountWith(PersonaAvatar, { props: { name: '' } })

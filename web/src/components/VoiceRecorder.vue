@@ -8,6 +8,7 @@ import { Mic } from 'lucide-vue-next'
 const props = defineProps({ threadId: { type: String, required: true } })
 const { t } = useCopy('thread')
 const error = ref(null)
+const denied = ref(false)
 
 function upload(blob) {
   return postThreadAudio(props.threadId, blob)
@@ -18,8 +19,9 @@ const recorder = createRecorder({
   MediaRecorderImpl: typeof window !== 'undefined' ? window.MediaRecorder : null,
   upload,
   onState: (state, detail) => {
-    if (state === VoiceState.Error) error.value = t('voiceDenied')
-    else error.value = null
+    // A real denial arrives as `Unavailable` with ok:false, never as `Error`.
+    denied.value = state === VoiceState.Unavailable && detail?.ok === false
+    error.value = denied.value || state === VoiceState.Error ? t('voiceDenied') : null
   },
 })
 
@@ -34,7 +36,7 @@ function toggle() {
 <template>
   <div class="row" style="gap:8px">
     <button
-      v-if="recorder.supported"
+      v-if="recorder.supported && !denied"
       class="voice-btn"
       :data-state="recorder.state"
       :aria-label="t('voiceRecord')"
@@ -45,7 +47,7 @@ function toggle() {
       </span>
       <Mic v-else :size="17" />
     </button>
-    <span v-if="!recorder.supported" class="muted" style="font-size:12px">{{ t('voiceUnavailable') }}</span>
+    <span v-if="!recorder.supported && !denied" class="muted" style="font-size:12px">{{ t('voiceUnavailable') }}</span>
     <span v-if="error" class="muted" style="font-size:12px">{{ error }}</span>
   </div>
 </template>

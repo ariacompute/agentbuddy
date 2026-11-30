@@ -126,8 +126,12 @@ const healthEntries = computed(() =>
 // The pager describes the window the server reported, not one inferred from the
 // rows: an offset past the end is an empty page with an honest range.
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
-const rangeStart = computed(() => pageIndex.value * pageSize.value + 1)
-const rangeEnd = computed(() => Math.min(total.value, pageIndex.value * pageSize.value + resources.value.length))
+// An empty page (the server shrank the set under us, or the offset is past the
+// end) has no rows: report 0–0 rather than 26–25 of 25.
+const rangeStart = computed(() => (resources.value.length === 0 ? 0 : pageIndex.value * pageSize.value + 1))
+const rangeEnd = computed(() =>
+  resources.value.length === 0 ? 0 : Math.min(total.value, pageIndex.value * pageSize.value + resources.value.length),
+)
 const canPrev = computed(() => pageIndex.value > 0)
 const canNext = computed(() => pageIndex.value + 1 < pageCount.value)
 const rangeLabel = computed(() =>

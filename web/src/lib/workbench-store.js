@@ -8,7 +8,7 @@ import {
   listTasks, listChannels, listConnectors, getDeliveries,
   resumeTask, cancelTask, clearTasks as apiClearTasks, isAuthError, notifyShell, setTrayBadge,
 } from './api.js'
-import { decide, markSeen, pruneSeen } from './notifications.js'
+import { decide, markSeen, pruneSeen, recentWithin, DIGEST_WINDOW_MS } from './notifications.js'
 import { loadShellNotifySettings } from './shell-settings.js'
 import { useCopy } from './use-copy.js'
 
@@ -78,6 +78,10 @@ export const useWorkbenchStore = defineStore('workbench', {
     deliveries: {}, // channelId -> []
     notifications: [],
     seen: {},
+    // Announcement timestamps inside the current digest window. `decide()` is
+    // pure and cannot own a clock, so the store is the one place that feeds the
+    // per-minute cap from the real production path.
+    recentAnnouncements: [],
     // The shell's notify preferences. Defaults are permissive so the workbench
     // behaves the same when it is not running inside the desktop shell.
     notifySettings: { enabled: true, quietUntil: 0, quietMinutes: 0, inShell: false },
@@ -281,6 +285,7 @@ export const useWorkbenchStore = defineStore('workbench', {
         summary: task.status?.message?.parts?.map((p) => p.text).join(' ') || '',
       }
       const settings = this.notifySettings || {}
+      const recent = recentWithin(this.recentAnnouncements, now, DIGEST_WINDOW_MS)
       const decision = decide({
         event,
         seen: this.seen,
@@ -288,6 +293,7 @@ export const useWorkbenchStore = defineStore('workbench', {
         settings: {
           enabled: settings.enabled !== false,
           quietUntil: settings.quietUntil || 0,
+          recent,
         },
       })
       if (!decision) return null
@@ -302,6 +308,9 @@ export const useWorkbenchStore = defineStore('workbench', {
       }
       this.notifications.unshift(note)
       if (this.notifications.length > 50) this.notifications.length = 50
+      // Only announcements count towards the cap; a suppressed duplicate or a
+      // non-announced state must not make the next genuine result a digest.
+      this.recentAnnouncements = [...recent, now]
       this.seen = markSeen(this.seen, decision.key, now)
       if (note.system) this.announce(note)
       // The tray shows the same number while the window is hidden.

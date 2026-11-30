@@ -51,9 +51,45 @@ mod tests {
     use std::os::unix::process::CommandExt;
     use std::time::{Duration, Instant};
 
+    /// `kill(pid, 0)` also succeeds for a zombie, which stays in the process
+    /// table until its parent reaps it. On Linux read the state field instead:
+    /// in a container whose PID 1 does not reap orphans, a killed grandchild
+    /// would otherwise look alive for the rest of the test's timeout.
+    #[cfg(target_os = "linux")]
+    fn state_is_alive(stat: &str) -> bool {
+        // The comm field is parenthesised and can contain spaces and `)`.
+        let Some(end) = stat.rfind(')') else { return false };
+        match stat[end + 1..].split_whitespace().next() {
+            Some("Z") | Some("X") | Some("x") => false,
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn alive(pid: i32) -> bool {
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map(|stat| state_is_alive(&stat))
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn alive(pid: i32) -> bool {
         // SAFETY: signal 0 performs the existence check without delivering.
+        // macOS has no /proc; a killed child there is reaped by launchd.
         unsafe { kill(pid, 0) == 0 }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reaped_or_zombie_process_is_not_alive() {
+        assert!(!state_is_alive("62151 (sleep) Z 1 62150 0 -1"));
+        assert!(!state_is_alive("62151 (sleep) X 1 62150 0 -1"));
+        assert!(!state_is_alive("62151 (sleep) x 1 62150 0 -1"));
+        assert!(state_is_alive("62151 (my odd ) name) S 1 62150 0 -1"));
+        assert!(!state_is_alive("no closing parenthesis"));
+        assert!(!state_is_alive("42 (done)"));
+        assert!(!alive(i32::MAX), "a missing /proc entry must read as gone");
     }
 
     /// Polls until `pid` is gone, so a kernel that reaps lazily does not turn a

@@ -185,7 +185,10 @@ fn persist_session(state: &ProxyState, base: &str) {
             if let Ok(cookie) = value.to_str() {
                 let store = state.store.clone();
                 let base = base.to_string();
-                let cookie = cookie.to_string();
+                // reqwest accepts every Set-Cookie into the jar before the
+                // response is built, including the ones we drop on the way out.
+                // Never write those shell-owned names to the credential store.
+                let cookie = persisted_cookies(cookie);
                 std::thread::spawn(move || {
                     let _ = store.save_session(&base, &cookie);
                 });
@@ -353,6 +356,21 @@ fn is_reserved_cookie(raw: &str) -> bool {
     }
     let lower = name.to_ascii_lowercase();
     lower.starts_with("__host-") || lower.starts_with("__secure-")
+}
+
+/// Strips shell-owned cookies from the jar before it is written to disk.
+///
+/// The jar is a `Cookie` header (`name=value; name=value`), not a `Set-Cookie`
+/// header, so each pair is classified on its own. Anything reserved here is
+/// either the proxy's admission token or a browser prefix the loopback origin
+/// cannot honour; keeping it in the credential store would resurrect it on the
+/// next launch through `seed_jar_from_store`.
+fn persisted_cookies(raw: &str) -> String {
+    raw.split(';')
+        .map(str::trim)
+        .filter(|pair| !pair.is_empty() && !is_reserved_cookie(pair))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Sends a redirect that points back at the server through the loopback origin,
@@ -533,6 +551,21 @@ mod tests {
         assert_eq!(rewrite_set_cookie("=orphan; Path=/"), None);
         assert_eq!(rewrite_set_cookie("; Path=/"), None);
         assert_eq!(rewrite_set_cookie("   "), None);
+    }
+
+    /// The response side is not enough: reqwest stores every Set-Cookie in the
+    /// jar before the header is dropped, and the jar is what gets mirrored to
+    /// the credential store.
+    #[test]
+    fn the_jar_is_filtered_before_it_reaches_the_credential_store() {
+        assert_eq!(
+            persisted_cookies("sid=abc; ab_proxy=deadbeef; theme=dark; __Host-keep=1; __Secure-x=2; =orphan"),
+            "sid=abc; theme=dark"
+        );
+        assert_eq!(persisted_cookies("AB_PROXY=deadbeef; __host-sid=1"), "");
+        assert_eq!(persisted_cookies("   ;  ; "), "");
+        // Lookalikes belong to the server and must survive.
+        assert_eq!(persisted_cookies("ab_proxy_old=1; xab_proxy=2"), "ab_proxy_old=1; xab_proxy=2");
     }
 
     #[test]

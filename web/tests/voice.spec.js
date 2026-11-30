@@ -110,6 +110,12 @@ describe('createRecorder', () => {
     await flush()
     expect(rec.state).toBe(VoiceState.Unavailable)
     expect(m.onState).toHaveBeenLastCalledWith(VoiceState.Unavailable, { ok: false })
+    // A denial is permanent for this recorder: a second click must be a no-op
+    // even though the microphone promise is already rejected.
+    expect(rec.supported).toBe(false)
+    rec.start()
+    await flush()
+    expect(m.getUserMedia).toHaveBeenCalledTimes(1)
   })
 
   it('collects only non-empty chunks and reset releases the microphone', async () => {

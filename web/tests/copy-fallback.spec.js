@@ -12,6 +12,8 @@ import { upgradeCopy } from '../src/lib/copy/upgrade-copy.js'
 import { errorsCopy } from '../src/lib/copy/errors-copy.js'
 import { hubCopy } from '../src/lib/copy/hub-copy.js'
 import { abilitiesCopy } from '../src/lib/copy/abilities-copy.js'
+import { opsCopy } from '../src/lib/copy/ops-copy.js'
+import { filesCopy } from '../src/lib/copy/files-copy.js'
 
 // Mirrors agenthub: every language must translate every key, and none may equal
 // the English text. This is what keeps the app from silently falling back to a
@@ -31,6 +33,10 @@ const NAMESPACES = {
   errors: errorsCopy,
   hub: hubCopy,
   abilities: abilitiesCopy,
+  // Both are registered in use-copy.js at runtime, so a missing translation
+  // there would reach the screen without ever tripping this gate.
+  ops: opsCopy,
+  files: filesCopy,
 }
 
 const LANGS = ['zh', 'zh-TW', 'es', 'fr', 'de', 'it', 'ru', 'ja', 'ko', 'pt', 'ar', 'hi']

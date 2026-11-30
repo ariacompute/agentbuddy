@@ -25,7 +25,7 @@ const initials = computed(() => {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 })
 
-const hasImage = computed(() => !!props.persona?.avatarUrl)
+const hasImage = computed(() => !!props.persona?.avatar_ref)
 </script>
 
 <template>
@@ -33,7 +33,7 @@ const hasImage = computed(() => !!props.persona?.avatarUrl)
     class="avatar"
     :style="{ width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.36) + 'px', background: hasImage ? undefined : shade }"
   >
-    <img v-if="hasImage" :src="persona.avatarUrl" :alt="name" />
+    <img v-if="hasImage" :src="persona.avatar_ref" :alt="name" />
     <template v-else>{{ initials }}</template>
   </span>
 </template>

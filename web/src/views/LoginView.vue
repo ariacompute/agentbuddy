@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useCopy } from '../lib/use-copy.js'
 import { errorMessage } from '../lib/errors.js'
@@ -11,6 +11,15 @@ import ThemeToggle from '../components/ThemeToggle.vue'
 const { t } = useCopy('shell')
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+
+/** Only a single-slash, in-app path may be used after login. */
+function safeNext(raw) {
+  const next = typeof raw === 'string' ? raw : ''
+  return next.startsWith('/') && !next.startsWith('//') && !/[\\\u0000-\u001f]/.test(next)
+    ? next
+    : '/'
+}
 
 const mode = ref('signin')
 const email = ref('')
@@ -38,7 +47,7 @@ async function submit() {
   const res = mode.value === 'signup'
     ? await auth.register(email.value, password.value, displayName.value)
     : await auth.login(email.value, password.value)
-  if (res.ok) router.push('/')
+  if (res.ok) router.push(safeNext(route.query.next))
   else errorCode.value = res.code
 }
 

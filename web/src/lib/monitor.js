@@ -128,7 +128,13 @@ export class ActivityMonitor {
     const idx = this.store.tasks.findIndex((t) => t.id === taskId)
     if (idx === -1) return
     const state = data?.status?.state
-    this.store.tasks[idx] = { ...this.store.tasks[idx], ...data, status: data.status }
+    const next = { ...this.store.tasks[idx], ...data, status: data.status }
+    // Keep the replay cursor on the task itself: if this subscription is closed
+    // (terminal state, eviction) and later reopened, it must resume from the
+    // last frame we actually saw, not from the list snapshot at startup.
+    const seq = Number(data?.seq)
+    if (Number.isFinite(seq)) next.lastSeq = seq
+    this.store.tasks[idx] = next
     this.store.ingestTask(this.store.tasks[idx])
     if (state === 'completed' || state === 'failed' || state === 'canceled') {
       const sub = this.subscriptions.get(taskId)

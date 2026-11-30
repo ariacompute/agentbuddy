@@ -494,13 +494,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_foreign_origin_before_it_looks_at_the_token() {
-        let (state, auth) = state_with_auth().await;
-        let cookie = format!("{}={}", auth::COOKIE_NAME, auth.token());
+    async fn refuses_a_foreign_origin_even_without_a_token() {
+        // No cookie at all: if the Origin check were ever moved behind the
+        // admission check this would answer 401 instead of 403, so the order
+        // of the two gates is what this case pins down.
+        let (state, _auth) = state_with_auth().await;
         let (status, code) = code_of(
             dispatch(
                 State(state),
-                request("POST", "/__shell/config", &[("cookie", &cookie), ("origin", "https://evil.example")]),
+                request("POST", "/__shell/config", &[("origin", "https://evil.example")]),
             )
             .await,
         )

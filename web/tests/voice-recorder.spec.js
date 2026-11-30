@@ -30,6 +30,11 @@ vi.mock('../src/lib/voice.js', () => ({
         this.stops += 1
         deps.onState('idle')
       },
+      deny() {
+        this.supported = false
+        this.state = 'unavailable'
+        deps.onState('unavailable', { ok: false })
+      },
       reset() {
         this.resets += 1
       },
@@ -76,18 +81,23 @@ describe('VoiceRecorder', () => {
     expect(postThreadAudio).toHaveBeenCalledWith('th-9', blob)
   })
 
-  it('shows the translated refusal when the microphone is unavailable', async () => {
+  it('hides the button and shows the translated refusal on a real microphone denial', async () => {
     const { wrapper } = mountWith(VoiceRecorder, { props: { threadId: 'th-1' } })
     expect(wrapper.text()).not.toContain('Microphone')
+    expect(wrapper.find('button.voice-btn').exists()).toBe(true)
 
-    voice.recorder.deps.onState('error')
+    // The real path is Unavailable + {ok:false}, not the Error state.
+    voice.recorder.deny()
     await flushPromises()
+    expect(wrapper.find('button.voice-btn').exists()).toBe(false)
     expect(wrapper.text()).toContain('Microphone access was declined')
+    expect(wrapper.text()).not.toContain('Voice input is not available here')
 
-    // Recovering to idle clears the message rather than leaving it pinned.
+    // Recovering to idle clears the message but the downgraded button stays gone.
     voice.recorder.deps.onState('idle')
     await flushPromises()
     expect(wrapper.text()).not.toContain('Microphone access was declined')
+    expect(wrapper.find('button.voice-btn').exists()).toBe(false)
   })
 
   it('says so instead of rendering a dead button when recording is unsupported', async () => {

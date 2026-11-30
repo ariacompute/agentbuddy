@@ -211,8 +211,15 @@ export const listKnowledge = (agentId) =>
   get(`/api/knowledge${agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''}`)
 
 /** Streams thread events (replay then live). `handlers` gets {event, data}. */
-export function subscribeThreadEvents(id, handlers = {}) {
-  const source = new EventSource(`/api/threads/${id}/events`)
+export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
+  // Older screens pass handlers second; keep that shape working while adding
+  // the `since` replay parameter used after a dropped stream.
+  const handlers = typeof sinceOrHandlers === 'object' && sinceOrHandlers !== null
+    ? sinceOrHandlers
+    : maybeHandlers
+  const since = typeof sinceOrHandlers === 'object' && sinceOrHandlers !== null ? 0 : sinceOrHandlers
+  const qs = since ? `?since=${encodeURIComponent(since)}` : ''
+  const source = new EventSource(`/api/threads/${id}/events${qs}`)
   source.onmessage = (ev) => {
     if (handlers.message) handlers.message(JSON.parse(ev.data))
   }
@@ -243,25 +250,61 @@ export const resumeTask = (id, answer) => post(`/api/tasks/${id}/resume`, { answ
  */
 export const clearTasks = () => del('/api/tasks')
 
-/** Streams one task's events since a sequence number. `handlers` gets {event, data}. */
+/**
+ * Streams one task's events since a sequence number. `handlers` gets {event, data}.
+ *
+ * The server's frames carry `seq` (hub.Event). Advancing it here and reconnecting
+ * from the last one is what makes a dropped stream replay instead of silently
+ * losing the events that arrived during the gap.
+ */
 export function subscribeTaskEvents(id, since, handlers = {}) {
-  const qs = since ? `?since=${encodeURIComponent(since)}` : ''
-  const source = new EventSource(`/api/tasks/${id}/events${qs}`)
-  const handlersFor = {
-    task_status_update: handlers.status,
-    task_artifact_update: handlers.artifact,
-    task_span_update: handlers.span,
-    message: handlers.message,
+  let seq = Number.isFinite(since) ? since : 0
+  let source = null
+  let timer = null
+  let closed = false
+  let retries = 0
+
+  const accept = (ev, fn) => {
+    if (!fn) return
+    let data
+    try { data = JSON.parse(ev.data) } catch { data = ev.data }
+    const frameSeq = Number(data?.seq)
+    if (Number.isFinite(frameSeq) && frameSeq > seq) seq = frameSeq
+    fn(data)
   }
-  source.onmessage = (ev) => {
-    if (handlers.message) handlers.message(JSON.parse(ev.data))
+
+  function connect() {
+    const qs = seq ? `?since=${encodeURIComponent(seq)}` : ''
+    source = new EventSource(`/api/tasks/${id}/events${qs}`)
+    const handlersFor = {
+      task_status_update: handlers.status,
+      task_artifact_update: handlers.artifact,
+      task_span_update: handlers.span,
+      message: handlers.message,
+    }
+    source.onmessage = (ev) => accept(ev, handlers.message)
+    for (const [kind, fn] of Object.entries(handlersFor)) {
+      if (!fn) continue
+      source.addEventListener(kind, (ev) => accept(ev, fn))
+    }
+    source.onerror = (err) => {
+      if (handlers.error) handlers.error(err)
+      if (closed || retries >= 3) return
+      retries += 1
+      clearTimeout(timer)
+      timer = setTimeout(() => { if (!closed) connect() }, 1000)
+    }
   }
-  for (const [kind, fn] of Object.entries(handlersFor)) {
-    if (!fn) continue
-    source.addEventListener(kind, (ev) => fn(JSON.parse(ev.data)))
+
+  connect()
+  return {
+    close: () => {
+      closed = true
+      clearTimeout(timer)
+      source.close()
+    },
+    get seq() { return seq },
   }
-  source.onerror = (err) => { if (handlers.error) handlers.error(err) }
-  return { close: () => source.close() }
 }
 
 // ---- Resources (org + connectors) ----------------------------------------

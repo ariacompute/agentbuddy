@@ -5,6 +5,8 @@ import {
   decide,
   markSeen,
   pruneSeen,
+  recentWithin,
+  DIGEST_WINDOW_MS,
 } from '../src/lib/notifications.js'
 
 describe('notifications eventKey', () => {
@@ -101,6 +103,16 @@ describe('notifications decide', () => {
     const d = decide({ event: { taskId: 't1', state: 'completed' }, seen: {}, now, settings })
     expect(d.kind).toBe('digest')
     expect(d.title).toBe('digestTitle')
+  })
+})
+
+describe('notifications recentWithin', () => {
+  const now = 2_000_000
+
+  it('keeps only timestamps inside the digest window', () => {
+    expect(recentWithin([now - 1000, now - DIGEST_WINDOW_MS, now + 1, 'bad'], now, DIGEST_WINDOW_MS))
+      .toEqual([now - 1000])
+    expect(recentWithin(undefined, now, DIGEST_WINDOW_MS)).toEqual([])
   })
 })
 

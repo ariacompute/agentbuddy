@@ -1431,6 +1431,21 @@ describe('OrgView catalogue paging', () => {
     expect(listResources.mock.calls.length).toBe(settled)
   })
 
+  it('states 0–0 when the server shrinks the catalogue under the current page', async () => {
+    answerPage(() => page(25, 137))
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Next').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.pager-range').text()).toBe('26–50 of 137')
+
+    // Same offset, but the set now ends before it: the window is empty.
+    answerPage(() => page(0, 25))
+    await wrapper.vm.load()
+    await flushPromises()
+    expect(wrapper.find('.pager-range').text()).toBe('0–0 of 25')
+  })
+
   it('narrows the query by kind and starts again at the first page', async () => {
     answerPage(() => page(25, 137))
     const { wrapper } = mountWith(OrgView)
@@ -3291,6 +3306,35 @@ describe('LoginView', () => {
 
     expect(login).toHaveBeenCalledWith('me@example.com', 'secret')
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('returns to the next path the guard saved after a successful sign-in', async () => {
+    login.mockResolvedValue({ ok: true })
+    const { wrapper, router } = mountWith(LoginView)
+    await router.push({ path: '/login', query: { next: '/tasks?filter=open' } })
+    await router.isReady()
+    await flushPromises()
+
+    await wrapper.find('input[type="email"]').setValue('me@example.com')
+    await wrapper.find('input[type="password"]').setValue('secret')
+    await wrapper.find('form').trigger('submit')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/tasks?filter=open'))
+  })
+
+  it('refuses an off-site or malformed next path and lands on the workbench', async () => {
+    login.mockResolvedValue({ ok: true })
+    for (const next of ['https://evil.example', '//evil.example', '/\\evil', '/tasks\nmore', ['/tasks']]) {
+      const { wrapper, router } = mountWith(LoginView)
+      await router.push({ path: '/login', query: { next } })
+      await router.isReady()
+      await flushPromises()
+
+      await wrapper.find('input[type="email"]').setValue('me@example.com')
+      await wrapper.find('input[type="password"]').setValue('secret')
+      await wrapper.find('form').trigger('submit')
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'))
+      wrapper.unmount()
+    }
   })
 
   it('stays put and explains a rejected sign-in', async () => {

@@ -41,7 +41,7 @@
 | F1.2 | 连接测试直连探测 `{base}/healthz`（不继承宿主进程的 `HTTP(S)_PROXY`），15s 超时；任意 HTTP 状态码均视为地址可达，传输失败返回 `empty/invalid/timeout/certificate/unreachable/unexpected` |
 | F1.3 | 登录/注册/OAuth（提供方由 `GET /api/auth/config` 决定，无凭据的提供方不渲染） |
 | F1.4 | 会话为 agenthub 的 HttpOnly Cookie；前端所有请求 `credentials: 'include'` |
-| F1.5 | 路由守卫：`/login` 之外均需登录，未登录带 `?next=` 回跳；**不做权限重定向**——权限由服务端 403 表达，前端就地提示。工作台路由是 `/`，没有 `/workspace` |
+| F1.5 | 路由守卫：`/login` 之外均需登录，未登录带 `?next=` 回跳；登录成功后只读该参数并仅接受单斜杠站内路径，其余回落 `/`；**不做权限重定向**——权限由服务端 403 表达，前端就地提示。工作台路由是 `/`，没有 `/workspace` |
 | F1.6 | 登录页右上角提供「语言切换」与「light/dark 主题切换」；二者复用 `LanguageSwitcher` / `ThemeToggle`（与 `Topbar` 同一套组件），主题经 `agentbuddy.theme` localStorage 持久、语言经 `agentbuddy.lang` 持久并镜像到 `<html lang|dir>` |
 | F1.7 | 会话跨应用重启保持：环回代理把上游 session cookie 存进**系统凭据库**（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service），按 `server` 归属，并在启动/切换服务端时还原进代理的 `reqwest::Jar`；无可用凭据库时回退为仅属主可读的 `session.json` 并告警；首次读取时把旧的明文会话迁入凭据库再删除明文；登出或 cookie 过期时清除副本。`/__shell/config` 的 `sessionBackend`（`keyring` / `file` / `memory`）供设置页显示 |
 
@@ -83,7 +83,7 @@
 |---|---|
 | F5.1 | 关闭窗口 = 最小化到托盘（保留环回代理与事件循环）；**仅托盘「退出」** 终止进程 |
 | F5.2 | 事件聚合：轮询 `/api/workspace` + `/api/tasks`（可见 5s / 隐藏 20s / 失败指数退避 5s→30s）+ 对非终态任务按需开 per-task SSE（**并发上限 6**，LRU 淘汰） |
-| F5.3 | 通知去重纯函数 `decide()`：幂等键 `taskID:state`（1h 窗口，与 `HTTPNotifier` 对齐）、同键 30s 静默、每分钟 >8 条合并为摘要、静默期内只入站内中心 |
+| F5.3 | 通知去重纯函数 `decide()`：幂等键 `taskID:state`（1h 窗口，与 `HTTPNotifier` 对齐）、同键 30s 静默、每分钟 >8 条合并为摘要、静默期内只入站内中心；`recent` 由 `workbench-store.ingestTask()` 在 60s 窗口内实际维护并传入，摘要判定走该生产调用点 |
 | F5.4 | 系统通知**真实投递**：`decide()` 判定需要打扰后，工作台经环回端点 `POST /__shell/notify` 发一条本地化标题 + 摘要 + 深链（`title` 在发送时用当前语言解析，不是 copy key）。外壳的 `notify_enabled` 与 `notify_quiet_minutes` 由工作台读 `/__shell/config` 后喂给 `decide({settings:{enabled, quietUntil}})`，因此设置页的「通知开关」与「静默期」真的生效，而不只是写进配置文件。投递为 fire-and-forget：`ok:false`（`disabled` / `quiet` / `no_app` / `denied` / `missing_fields`）是正常回应，降级为应用内红点，不报错、不重试、不阻塞轮询；纯 Web 构建没有 `/__shell`，请求失败被静默吞掉 |
 | F5.5 | **托盘角标（已实现）**：工作台在未读数变化时经 `setTrayBadge(count)` → `POST /__shell/badge` 推送，fire-and-forget（纯 Web 构建没有该端点，失败静默）。外壳把计数存在 `ProxyState.unread` 并 clamp 到 `999`；tooltip 全平台可见，`set_title` 在不支持标题的平台静默失败，>99 显示 `99+`。**计数留在进程里**，语言切换重建菜单后重新套用，角标不丢；文案是 `badge_text(lang, count)` 纯函数（13 语 `trayUnread`） |
 | F5.6 | **toast 深链（已实现）**：`link` 是站内路径，外壳入队后于 `ActionPerformed::action_id() == "tap"` 时取用，`unminimize` + `show` + `set_focus` 并 `window.location.hash = '#/…'`（工作台是 `createWebHashHistory`，即一次真实路由跳转）。只接受单斜杠开头且拒绝 `//host` / `javascript:` / 反斜杠 / 控制字符；路径经 JSON 编码后才进 `eval`；一次点击只消费一次 |
@@ -123,7 +123,7 @@
 | F8.3 | 上传上限 16 MiB（`MaxBytesReader` + `multipart.MaxMemory` 8 MiB），超限 `audio_too_large` |
 | F8.4 | 首版为确定性 mock STT/TTS（离线、无网络、无子进程），真实对接标 `TODO(real)` |
 | F8.5 | 音频 artifact 用 `FileContent.Bytes`（base64 内联）；真实接入改 `URI` |
-| F8.6 | 降级：`getUserMedia` 不可用或拒绝 → 隐藏录音按钮、保留文本输入，UI 明示（不报错） |
+| F8.6 | 降级：`getUserMedia` 不可用或拒绝 → recorder 翻转 `supported`，隐藏录音按钮、保留文本输入，UI 明示（不报错）；拒绝态是 `Unavailable + {ok:false}`，不是 `Error` |
 
 ### F9 只读洞察
 
@@ -498,8 +498,9 @@
 32. 自动更新（F19）：两源并发探测择优与单源失败回落有纯函数用例；semver 比较、OS/arch →
     平台键映射、无匹配降级、24h 到期与跳过版本均有用例；`GET /__shell/upgrade` 与两条 POST
     在无窗口路由器下有正常 + 异常用例。
-33. 更新卡片、侧栏横幅、关于页均按机器码渲染 13 语本地文案；`api-usage.spec.js` 白名单仍为空；
-    `copy-fallback.spec.js` 与桌面 `i18n/upgrade.rs` 的 13 语键集守卫全绿。
+33. 更新卡片、侧栏横幅、关于页均按机器码渲染 13 语本地文案；`api-usage.spec.js` 的端点导出零例外，
+    白名单只允许 `BASE` / `ApiError` / `authConfig` / `isAuthError` / `request` 这 5 个非端点 plumbing
+    导出（且须在 `api.js` 内被引用）；`copy-fallback.spec.js` 与桌面 `i18n/upgrade.rs` 的 13 语键集守卫全绿。
 34. 发布流程生成 `latest.json`（GitHub URL）与 `latest-gitee.json`（Gitee URL），
     `latest-json.mjs collect|manifest|verify` 有离线正常 + 异常用例；6 个下载全部签名、
     签名内嵌清单，发布集合钉住 9 个 assets；未配置签名密钥时同样发布 9 个文件，
@@ -509,7 +510,7 @@
    `desktop/vitest.config.js` 的 `coverage.thresholds` 已把四项都钉在 100，跌破即让
    `test:coverage` 失败。界面上按钮 disabled 因而点不到的守卫分支须通过直接调用处理函数、
    服务端渲染等手段真实覆盖，**不得**用 `exclude` / ignore 注释绕过；`api-usage.spec.js`
-   白名单仍为空。
+   只允许 5 个非端点 plumbing 导出在白名单内，端点导出必须零遗漏。
 37. 代理 Cookie 归属（F18.8）：上游回 `ab_proxy=…`、`__Host-sid=…`、`__Secure-sid=…` 或无名 Cookie 时，
    响应里不出现该 `Set-Cookie`，窗口仍以原 token 通过准入；普通会话 Cookie 照常重写。
 38. 重定向按源比对（F18.9）：`https://hub.example.com.evil.test/steal`、`https://hub.example.com@evil.test/steal`、
@@ -567,7 +568,7 @@
    非 agent 的 `GET/POST /api/resources/{id}/distribution` 回 400 `invalid_kind`，未知 / 不可见回
    404 `not_found`，重复 id 的创建回 400 `resource_already_exists`；`desktop/e2e/contract/error-contract.mjs`
    是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
-   `make e2e-contract` 在 stub 上跑 15 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、
+   `make e2e-contract` 在 stub 上跑 16 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、
    起 PostgreSQL 并以 `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
 
 ## 7. 自动更新（F19）
@@ -620,8 +621,10 @@ manifest_invalid | signature_failed | busy | unavailable`。界面不得解析�
   `platforms`/`signatures` 为空，客户端走手动下载。
 - 验签公钥来自仓库 secret `UPDATER_PUBKEY`：release 构建前由
   `desktop/scripts/inject-updater-pubkey.mjs` 同时写入 `src/upgrade/mod.rs` 的
-  `UPDATER_PUBKEY`（运行时验签）与 `tauri.conf.json` 的 `plugins.updater.pubkey`
-  （插件默认配置，与运行时常量保持一致）；两处在源码里都留空、公钥不进仓库。
+  `UPDATER_PUBKEY` 常量与 `tauri.conf.json` 的 `plugins.updater.pubkey`。运行时验签由
+  `src/lib.rs` 的插件初始化 `.pubkey(upgrade::UPDATER_PUBKEY)` 完成，`install()` 经
+  `app.updater_builder()` 继承该配置；`tauri.conf.json` 那一处供打包期校验私钥配对。
+  两处在源码里都留空、公钥不进仓库。
 - 本轮不扩充发布矩阵：仅 `linux-x86_64` / `darwin-aarch64` / `windows-x86_64`；
   其他平台走 `unsupported_platform` 降级。
 

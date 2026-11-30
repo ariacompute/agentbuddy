@@ -258,6 +258,11 @@ describe('ActivityMonitor subscription upkeep', () => {
     opened[0].handlers.status({ status: { state: 'working' }, note: 'updated' })
     expect(store.tasks[0].note).toBe('updated')
 
+    // Every status frame advances the replay cursor, so a later subscription
+    // resumes from the last frame seen rather than from the list snapshot.
+    opened[0].handlers.status({ seq: 9, status: { state: 'working' } })
+    expect(store.tasks[0].lastSeq).toBe(9)
+
     // Artifact and error frames are only liveness signals: they refresh the
     // bookkeeping so the LRU does not evict a stream that is still talking.
     const before = m.subscriptions.get('t1').lastSeen

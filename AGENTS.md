@@ -102,8 +102,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（38 个 spec、**1005** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（13069 条语句、2360 个分支、513 个函数、13069 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（38 个 spec、**1046** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（13258 条语句、2410 个分支、517 个函数、13258 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -116,8 +116,10 @@ desktop/
   路由已经发生」必须等**效果**而不是等一拍——机器负载高时，单次 `flushPromises` 会在效果落地前
   放行，全量并发跑覆盖率就会出现随机红点（`updateResource` 未调用、路由仍是 `/`、POST 没出现在
   录制的 calls 里）。断言 JSON 时先 `waitFor` 到对象存在，再读 `body`，别在 `find()` 之后直接取属性。
-- **接线守卫**：`api.js` 的每个具名导出至少要被 `web/src/**`（除 `api.js` 自身）引用一处，
-  `tests/api-usage.spec.js` 强制这条且白名单必须为空；新增封装却忘了接界面会直接红。
+- **接线守卫**：`api.js` 的每个**端点导出**至少要被 `web/src/**`（除 `api.js` 自身）引用一处，
+  `tests/api-usage.spec.js` 强制这条；白名单只容纳 5 个非端点 plumbing 导出
+  （`BASE` / `ApiError` / `authConfig` / `isAuthError` / `request`，且须在 `api.js` 内被引用），
+  端点导出零例外；新增封装却忘了接界面会直接红。
   `tests/round4.spec.js` 按「界面 → 端点」逐面钉住正常与异常双路径（知识库、资源新建、
   连接器动作、计算机卡片、调度策略/详情、@提及与解除订阅），防止「有封装无界面」回归。
 - **系统通知**：工作台只经 `notifyShell()` → `POST /__shell/notify` 投递（`{title, body, link}`），
@@ -146,7 +148,7 @@ desktop/
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
   `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **488** 用例、
-  **3476** 语句、**1282** 分支、**255** 函数），`bun run test:coverage` 验，
+  **3478** 语句、**1282** 分支、**255** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -299,7 +301,7 @@ desktop/
   里依赖 `index.html` / `theme-init.js` 的那几条用例（版本戳、客户端路由回落与**每响应** CSP nonce、
   缺文件 404、`assets/` 长缓存）会走「未构建则跳过」分支——绿，但什么也没证明。
   **Rust 覆盖率只钉行阈值 88%**（`make desktop-coverage` / CI desktop job 的
-  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.60%）：没有 exclude、没有
+  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.74%）：没有 exclude、没有
   `ignore`，失败就是退出码 1。这是 GUI 装配层（tray / app setup / updater / OS 凭据库）无法
   headless 执行下的诚实棘轮，补上来后**只上调不下调**；web / scripts / e2e 三道 v8 门仍是四项 100%。
   **连接探测的 raw TCP 桩必须先读完请求头再回状态码、再 `shutdown()` 写半边**：带着未读请求
@@ -327,8 +329,10 @@ desktop/
   发布矩阵当前只有 `linux-x86_64` / `darwin-aarch64` / `windows-x86_64`，其余平台返回
   `unsupported_platform` 并给手动下载入口，不反复重试。
 - **安装**：`tauri-plugin-updater` 只负责验签、下载、平台化安装与重启。**同一个公钥必须到两处**：
-  `src/upgrade/mod.rs` 的 `upgrade::UPDATER_PUBKEY`（运行时经 `Builder::pubkey()` 验签），以及
-  `tauri.conf.json` 的 `plugins.updater.pubkey`（`tauri build` 打包时用它校验签名私钥是否配对）。
+  运行时验签在 `src/lib.rs` 的插件初始化处通过 `.pubkey(upgrade::UPDATER_PUBKEY)` 接线；
+  `upgrade::UPDATER_PUBKEY` 常量本身声明在 `src/upgrade/mod.rs`，`install()` 经
+  `app.updater_builder()` 继承该插件配置（不在 `install()` 里再写一次 `.pubkey()`）；
+  `tauri.conf.json` 的 `plugins.updater.pubkey` 供 `tauri build` 校验签名私钥是否配对。
   CLI 的 `pub_key()` 对该值 `base64 解码 → UTF-8 → PublicKeyBox::from_string`，留空或只填裸
   `RW…` 公钥行会报 `failed to convert updater pubkey: Missing comment in public key`；即便运行时
   常量已注入也照样失败。**两处在源码里都恒为空、公钥不进仓库**：release 构建前
