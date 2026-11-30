@@ -8,6 +8,11 @@ const props = defineProps({
   task: { type: Object, required: true },
 })
 const { t } = useCopy('task')
+// The three button labels live in `workspace` (the approval queue's own table),
+// not in `task`: asking the wrong namespace for them resolved to `undefined`, so
+// every language rendered three empty buttons. `tests/copy-keys.spec.js` now
+// checks every literal `t('key')` against the namespace it was taken from.
+const { t: tw } = useCopy('workspace')
 const workbench = useWorkbenchStore()
 const router = useRouter()
 
@@ -38,10 +43,10 @@ async function reject() {
       <p class="muted" style="font-size:12px;margin-top:2px">{{ t('approvalBody') }}</p>
     </div>
     <div class="row">
-      <button class="btn btn-sm btn-primary" @click="approve"><Check :size="15" /> {{ t('approvalApprove') }}</button>
-      <button class="btn btn-sm btn-danger" @click="reject"><X :size="15" /> {{ t('approvalReject') }}</button>
+      <button class="btn btn-sm btn-primary" @click="approve"><Check :size="15" /> {{ tw('approvalApprove') }}</button>
+      <button class="btn btn-sm btn-danger" @click="reject"><X :size="15" /> {{ tw('approvalReject') }}</button>
       <button class="btn btn-sm btn-ghost" @click="router.push(`/tasks/${task.id}`)">
-        {{ t('approvalView') }} <ChevronRight :size="15" />
+        {{ tw('approvalView') }} <ChevronRight :size="15" />
       </button>
     </div>
   </div>

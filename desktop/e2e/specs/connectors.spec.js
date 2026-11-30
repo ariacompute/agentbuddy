@@ -67,10 +67,13 @@ describe.skipIf(info.skipped)('F7/F19 · connectors and approvals', () => {
       await clickContaining(wd, t('ops', 'connectorActions'), { tag: 'button' })
       await waitFor(async () => (await tryFind(wd, CSS, '.trigger-list')) !== null, 'action list')
       if (info.backend === 'stub') {
-        const first = (await requests()).filter((r) => r.path === '/api/connectors/connector-1/actions').length
-        expect(first).toBe(1)
+        // The list renders from the response, so the request is logged a moment
+        // after the element appears; asserting the count in the same tick read 0.
+        const count = async () => (await requests()).filter((r) => r.path === '/api/connectors/connector-1/actions').length
+        await waitFor(async () => (await count()) >= 1, 'the action catalogue request', info.timeoutMs)
+        expect(await count()).toBe(1)
         await clickContaining(wd, t('ops', 'connectorActions'), { tag: 'button' })
-        expect((await requests()).filter((r) => r.path === '/api/connectors/connector-1/actions').length).toBe(1)
+        expect(await count()).toBe(1)
       }
     })
   })

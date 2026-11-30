@@ -89,6 +89,7 @@ export const ROUTE_PROBES = [
   { method: 'GET', path: '/api/knowledge', expect: { status: 200, array: true } },
   { method: 'GET', path: '/api/resources', expect: { status: 200, keys: ['resources'] } },
   { method: 'POST', path: '/api/resources', body: { id: 'probe-resource', name: 'probe', kind: 'skill' }, expect: { status: 200, keys: ['id'] } },
+  { method: 'POST', path: '/api/resources/batch', body: { ids: ['resource-1', 'resource-missing'] }, expect: { status: 200, keys: ['resources', 'missing'] } },
   { method: 'GET', path: '/api/resources/resource-1', expect: { status: 200, keys: ['id', 'kind', 'status'] } },
   { method: 'PUT', path: '/api/resources/resource-1', body: { name: 'planner', kind: 'agent', status: 'approved' }, expect: { status: 200, keys: ['id', 'name', 'status'] } },
   { method: 'GET', path: '/api/resources/resource-1/distribution', expect: { status: 200, keys: ['agent_id', 'mcp', 'skills', 'unresolved'] } },

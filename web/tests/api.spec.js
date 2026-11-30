@@ -480,11 +480,69 @@ describe('api endpoint helpers', () => {
 
   it('subscribeThreadEvents reports a stream error so the view can reconnect', () => {
     const handlers = { message: vi.fn(), error: vi.fn() }
-    subscribeThreadEvents('t1', handlers)
+    const handle = subscribeThreadEvents('t1', handlers)
     const src = FakeEventSource.last
     const err = new Error('stream dropped')
     src.onerror(err)
     expect(handlers.error).toHaveBeenCalledWith(err)
+    // Closing stops the pending retry, so this case leaves no timer behind.
+    handle.close()
+  })
+
+  it('subscribeThreadEvents reconnects after a drop, from the last observed seq', () => {
+    vi.useFakeTimers()
+    try {
+      const handlers = { message: vi.fn(), error: vi.fn() }
+      const handle = subscribeThreadEvents('t1', 4, handlers)
+      emit(FakeEventSource.last, 'thread.message', { ID: 'm-1', seq: 9 })
+      expect(handlers.message).toHaveBeenCalledWith({ ID: 'm-1', seq: 9 })
+      // A frame whose handler was not requested is a no-op, not a crash: the
+      // listeners are always attached, the handler is what may be missing.
+      emit(FakeEventSource.last, 'thread.agent', { ID: 'm-x' })
+      expect(handlers.message).toHaveBeenCalledTimes(1)
+      FakeEventSource.last.onerror(new Error('stream dropped'))
+      vi.advanceTimersByTime(1000)
+      // Today's hub ignores `since`, but the frame's own number is what the
+      // reconnected stream asks for, so this is already correct if it starts
+      // honouring it.
+      expect(FakeEventSource.last.url).toBe('/api/threads/t1/events?since=9')
+      expect(FakeEventSource.all).toHaveLength(2)
+
+      handle.close()
+      vi.advanceTimersByTime(2000)
+      expect(FakeEventSource.all).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('subscribeThreadEvents stops retrying after a bounded number of attempts', () => {
+    vi.useFakeTimers()
+    try {
+      const handle = subscribeThreadEvents('t1', {})
+      for (let i = 0; i < 5; i++) {
+        FakeEventSource.last.onerror(new Error('still down'))
+        vi.advanceTimersByTime(1000)
+      }
+      // 1 initial + 3 bounded retries, then no more.
+      expect(FakeEventSource.all).toHaveLength(4)
+      handle.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('subscribeThreadEvents keeps a non-JSON frame and an unnumbered one', () => {
+    const message = vi.fn()
+    const agent = vi.fn()
+    const handle = subscribeThreadEvents('t1', 0, { message, agent })
+    const src = FakeEventSource.last
+    src.onmessage({ data: 'not json' })
+    expect(message).toHaveBeenCalledWith('not json')
+    emit(src, 'thread.agent', { ID: 'm-2', Body: 'hi' })
+    expect(agent).toHaveBeenLastCalledWith({ ID: 'm-2', Body: 'hi' })
+    expect(handle.seq).toBe(0)
+    handle.close()
   })
 
   it('subscribeThreadEvents accepts a replay cursor while keeping the legacy handler shape', () => {

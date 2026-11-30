@@ -30,7 +30,9 @@ export function makeFixtures() {
     },
     healthz: { status: 'ok', auth: 'session', database: 'up', version: 'e2e-stub-1.0', commit: 'abc1234' },
     agents: [
-      { id: 'agent-1', name: 'Planner', display_name: 'Planner', health: 'healthy', persona: { mbti: 'INTJ' }, tags: ['core'], description: 'Plans work' },
+      // `avatar_ref` is what the thread row renders (P3-7): the nested persona,
+      // not the registry entry, is handed to `PersonaAvatar`.
+      { id: 'agent-1', name: 'Planner', display_name: 'Planner', health: 'healthy', persona: { mbti: 'INTJ', avatar_ref: 'https://example.invalid/planner.png' }, tags: ['core'], description: 'Plans work' },
       { id: 'agent-2', name: 'Scout', display_name: 'Scout', health: 'degraded', persona: { mbti: 'ENTP' }, tags: ['research'], description: 'Searches' },
     ],
     activity: [
@@ -45,6 +47,21 @@ export function makeFixtures() {
       'thread-1': [
         { ID: 'm-1', AuthorType: 'user', AuthorID: 'user-e2e', AuthorName: 'E2E Operator', ResourceID: '', Body: 'Please triage the refund queue', CreatedAt: ISO, TaskID: '', Origin: '', Failed: false },
         { ID: 'm-2', AuthorType: 'agent', AuthorID: 'agent-1', AuthorName: 'Planner', ResourceID: 'agent-1', Body: 'On it.', CreatedAt: LATER, TaskID: 'task-1', Origin: '', Failed: false },
+        // F12.3: a browser-labelled turn arrives as structured JSON and has to
+        // read as an action card, never as a JSON blob.
+        {
+          ID: 'm-3', AuthorType: 'agent', AuthorID: 'agent-1', AuthorName: 'Planner', ResourceID: 'agent-1',
+          Body: '{"action":"click","url":"https://example.invalid/orders","status":"ok"}',
+          CreatedAt: LATER, TaskID: 'task-1', Origin: 'browser', Failed: false,
+        },
+        // F15.2: the same message feeds the transcript and the suggestion panel.
+        {
+          ID: 'm-4', AuthorType: 'agent', AuthorID: 'agent-1', AuthorName: 'Planner', ResourceID: 'agent-1',
+          Body: 'Try the refund policy', CreatedAt: LATER, TaskID: 'task-1', Origin: '', Failed: false,
+          Suggestion: {
+            title: 'Refund policy', body: 'Check the 30-day window first', confidence: 0.8, evidence: ['policy.md'],
+          },
+        },
       ],
       'thread-2': [],
     },

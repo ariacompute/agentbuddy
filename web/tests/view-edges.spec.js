@@ -212,7 +212,7 @@ describe('ThreadView message and subscription edges', () => {
     let handlers = null
     subscribeThreadEvents
       .mockReturnValueOnce({ close: firstClose })
-      .mockImplementationOnce((id, hs) => {
+      .mockImplementationOnce((id, since, hs) => {
         handlers = hs
         return { close: vi.fn() }
       })

@@ -88,7 +88,7 @@
 | F5.5 | **托盘角标（已实现）**：工作台在未读数变化时经 `setTrayBadge(count)` → `POST /__shell/badge` 推送，fire-and-forget（纯 Web 构建没有该端点，失败静默）。外壳把计数存在 `ProxyState.unread` 并 clamp 到 `999`；tooltip 全平台可见，`set_title` 在不支持标题的平台静默失败，>99 显示 `99+`。**计数留在进程里**，语言切换重建菜单后重新套用，角标不丢；文案是 `badge_text(lang, count)` 纯函数（13 语 `trayUnread`） |
 | F5.6 | **toast 深链（已实现）**：`link` 是站内路径，外壳入队后于 `ActionPerformed::action_id() == "tap"` 时取用，`unminimize` + `show` + `set_focus` 并 `window.location.hash = '#/…'`（工作台是 `createWebHashHistory`，即一次真实路由跳转）。只接受单斜杠开头且拒绝 `//host` / `javascript:` / 反斜杠 / 控制字符；路径经 JSON 编码后才进 `eval`；一次点击只消费一次 |
 | F5.7 | 静默期以**调用时刻**为锚：`quietUntil = now + minutes*60*1000`，读取与保存都一样；不得以「首次读取设置的时间」为锚（否则长时间开着的页面算出已过去的窗口，静默形同虚设） |
-| F5.8 | 断线重放：`?since=<seq>`；SSE 无 `[DONE]` 哨兵，终态由状态判定 |
+| F5.8 | 断线重放：**任务侧**帧带 `seq`，客户端记游标并在重连时带 `?since=<seq>`（最多 3 次、1s 间隔）；**线程侧**服务端每次连接都全量重放历史（`handleThreadEventStream` 不读 `since`，`threads.Message` 无 `Seq`），客户端按消息 ID 合并保持幂等，并同样带退避重连；客户端仍会把帧上的 `seq` 记成游标，服务端将来加编号即自动生效。SSE 无 `[DONE]` 哨兵，终态由状态判定 |
 | F5.9 | **单实例（已实现）**：窗口关闭后驻留托盘时再次启动应用（双击图标 / 快捷方式 / 命令行），必须**唤回已在运行的那一份**——`unminimize` + `show` + `set_focus`，页面、代理端口、SSE 与会话全部保持原样；不得起第二个进程（第二个环回代理、第二个托盘图标、一张空窗口）。判定走 `app_config_dir/instance.json` 的 `{pid, port, token}` 与环回握手（`agentbuddy/1 show <token>` → `ok`），**记录不在退出时删除**：无人应答即视为过期，崩溃与正常退出同一条判定。认领失败（目录不可写 / 连续争用）不阻止启动，只退化为可能开出第二张窗口。`background=false` 时关闭窗口本就退出进程，再次启动自然是新实例，同一套逻辑无需分支 |
 
 ### F6 多通道触达
@@ -157,7 +157,7 @@
 | F11.1 | 新增「Agent 计算机」视图：共享浏览器、Shell 终端、屏幕镜像三类面板 | OpenDots Dot Computers、openmuse Agent Computer、openbot Computer Use、Octop Browser AI+ / 远程桌面 |
 | F11.2 | 服务端经 adapter 承接：复用 `kind=cli`（Shell）/ `kind=mcp`（浏览器自动化），或新增 `/api/computers`（见 §4.1） | — |
 | F11.3 | **已落地（F17）**：computers 卡片创建时向服务端申请**真实执行环境租约**（回写 `provider` / `leaseId` / `nodeId` / `expiresAt`），删除先终止租约；浏览器自动化本身由服务端提供方承担，客户端只渲染、不引入子进程 | openbot `cua-driver`、Octop CDP 远程桌面 |
-| F11.4 | **已落地**：计算机卡片提供「接管 / 释放」开关，激活时显示「你已取得控制」与「仅界面状态」说明；状态只存在视图内，不调用任何端点，真实接管待 `TODO(real)`（服务端尚未提供接管通道） | openmuse takeover console、OpenDots 人工接管 |
+| F11.4 | **已落地**：计算机卡片提供「接管 / 释放」开关，激活时显示「你已取得控制」与「仅界面状态」说明；状态只存在视图内，不调用任何端点，真实接管待 `TODO(real)`（服务端尚未提供接管通道）；**桌面旅程** `computers-schedules.spec.js`「takes over a computer card in the UI only」钉住本地状态与零请求 | openmuse takeover console、OpenDots 人工接管 |
 | F11.5 | **已落地**：计算机卡片区（`listComputers()`）与租约区并列——卡片显示类型/状态/绑定的 agent id/最近动作；删除前先 `getComputer(id)` 复核（列表可能已过期，避免误删刚被重新挂上的卡片），确认后 `deleteComputer(id)` 并重读列表；列表 503 说「已关闭」，其他错误内联显示原因 | — |
 
 ### F12 Agent 间协作与共享空间
@@ -165,8 +165,8 @@
 | 编号 | 需求 | 借鉴来源 |
 |---|---|---|
 | F12.1 | 增强 F3 Threads：同一会话内 Agent 可见彼此消息并协作；`@mention` 显式派活（F3.2 已有）或 Agent 按 `input-required` 自主认领 | openagents Workspace、openbot Shared Channels |
-| F12.2 | **已落地（客户端契约）**：会话输入区的回形针把文件上传到共享文件（`POST /api/files`），成功后把 `[[asset:<id>:<name>]]` 标记随消息正文持久化，会话内渲染为下载链接（`/api/files/{id}/content`），重载/重连后仍在。服务端尚无 `thread_assets` 表，引用随消息落 `thread_messages.body`；表落地后只需替换解析器 | openagents 共享文件 |
-| F12.3 | **已落地（渲染侧）**：`origin=browser`（或结构化 `BrowserAction`）的消息渲染为动作卡（动作 / URL / 状态），非 JSON 正文回落为纯文本；hub 适配器开始发送该 origin 即生效 | openagents 共享浏览器 |
+| F12.2 | **已落地（客户端契约）**：会话输入区的回形针把文件上传到共享文件（`POST /api/files`），成功后把 `[[asset:<id>:<name>]]` 标记随消息正文持久化，会话内渲染为下载链接（`/api/files/{id}/content`），重载/重连后仍在。服务端尚无 `thread_assets` 表，引用随消息落 `thread_messages.body`；表落地后只需替换解析器；**桌面旅程** `threads.spec.js`「attaches a file to the conversation…」真上传一次并在重载后仍见下载链接 | openagents 共享文件 |
+| F12.3 | **已落地（渲染侧）**：`origin=browser`（或结构化 `BrowserAction`）的消息渲染为动作卡（动作 / URL / 状态），非 JSON 正文回落为纯文本；hub 适配器开始发送该 origin 即生效；**桌面旅程** `threads.spec.js`「renders a browser-origin turn as an action card」 | openagents 共享浏览器 |
 | F12.4 | Agent-to-Agent 消息：消息 `origin` 扩展为含 `agent:<id>` 来源标记（`thread_messages.origin` 015 已加列） | openbot Agent-to-Agent |
 
 ### F13 目标与主动调度
@@ -188,7 +188,7 @@
 | F14.1 | `kind=skill` 资源扩展：版本号、是否共享、依赖；客户端经 `GET/PUT /api/resources` 管理 | openbot Local Skills、Octop 自我进化 |
 | F14.2 | 技能自动蒸馏（规划）：将完成任务对话蒸馏为可复用技能，**首版仅记录触发点**，真实蒸馏标 `TODO(real)` | Octop 自我进化、openbot 自动蒸馏 |
 | F14.3 | per-agent 知识库（Company Brain）：`knowledge` 表存储向量/文本切片，检索经 mock RAG 返回确定性片段；真实嵌入/检索标 `TODO(real)` | Octop Company Brain、Velozity Company Brain |
-| F14.4 | **已落地**：persona 编辑器新增 `knowledge_ref`（读 / 写 / 保存），agenthub `registry.Persona` 持久化该字段；Threads 委派时服务端按每个被提及 agent 的 `knowledge_ref` 读取 `knowledge` 片段并前置到该次运行的 prompt（仅上下文，不改写已存消息；语料缺失或不可读时静默跳过） | — |
+| F14.4 | **已落地**：persona 编辑器新增 `knowledge_ref`（读 / 写 / 保存），agenthub `registry.Persona` 持久化该字段；Threads 委派时服务端按每个被提及 agent 的 `knowledge_ref` 读取 `knowledge` 片段并前置到该次运行的 prompt（仅上下文，不改写已存消息；语料缺失或不可读时静默跳过）；**桌面旅程** `persona-knowledge-files.spec.js`「saves the knowledge reference with the persona」读回保存值 | — |
 | F14.5 | **已落地**：独立知识库屏（`/knowledge`，侧栏有入口）——按 agent 过滤 `listKnowledge(agentId?)`，只读列出片段正文与来源引用；`feature_unavailable` 显示「该服务端功能已关闭」而不是空列表，其他错误显示原因 | — |
 
 ### F15 建议与富结果
@@ -196,7 +196,7 @@
 | 编号 | 需求 | 借鉴来源 |
 |---|---|---|
 | F15.1 | 富结果卡片：消息/产物以结构化卡片渲染（文本/文件/音频/浏览器截图/表单），复用 F4.2 artifacts 卡片 | OpenDots CopilotKit Cards、openmuse 内联卡片 |
-| F15.2 | **已落地**：`SuggestionCard` 提供接受 / 编辑 / 驳回；接受把（可编辑的）正文作为普通消息发出，编辑在卡内完成，驳回仅本次访问隐藏；按钮在接受中禁用。服务端尚无建议存储与驳回端点，建议仍来自消息的 `Suggestion` 字段 | openmuse Ideas |
+| F15.2 | **已落地**：`SuggestionCard` 提供接受 / 编辑 / 驳回；接受把（可编辑的）正文作为普通消息发出，编辑在卡内完成，驳回仅本次访问隐藏；按钮在接受中禁用。服务端尚无建议存储与驳回端点，建议仍来自消息的 `Suggestion` 字段；**桌面旅程** `threads.spec.js` 的接受 / 编辑 / 驳回三条各自独立 | openmuse Ideas |
 | F15.3 | 建议以普通会话消息形态呈现（单色、文本标签），不引入额外浮层；证据以引用块展示 | — |
 
 ### F16 多用户 / 团队与云协作（服务端能力，客户端仅消费）
@@ -255,7 +255,7 @@
 | F19.1 | **共享文件屏**（`/files`）：侧栏独立入口（`FolderOpen`）；虚线拖拽区 + 点击选择，拖入时描边变实线；上传中显示等宽进度条与百分比，失败就在框内给出本地化原因与重试 |
 | F19.2 | 文件表：名称（含 MIME 小字）、大小（KiB/MiB）、上传时间、操作；操作列提供**下载**（普通链接到 `/api/files/{id}/content`，带 `download` 属性，响应体不经 JS）与**删除**（行内二次确认，取消即撤销） |
 | F19.3 | 空态与关闭态分离：没有文件是「还没有文件」+ 上传按钮；服务端 `files_disabled` 是「该服务端已关闭共享文件」且不显示拖拽区——**不能把关闭显示成空列表** |
-| F19.4 | 上限提示来自服务端返回的 `maxBytes`，客户端在发送前先挡一次超限（不必上传完整份才被拒） |
+| F19.4 | 上限提示来自服务端返回的 `maxBytes`，客户端在发送前先挡一次超限（不必上传完整份才被拒）。**两条上传路径共用该判定**：共享文件屏与会话输入区的回形针都在发送前比对，上限读不到（`files_disabled` / 读失败）时退回由服务端裁定 |
 | F19.5 | **审批队列**（连接器页内区块）：标题带计数徽标与刷新；每条显示连接器名、等宽动作名、参数摘要（超长省略 + `title` 悬浮全文）、请求时间；右侧「批准」（实心）/「拒绝」（描边） |
 | F19.6 | 决策后**重新拉取队列**而不是本地猜测：批准 = 服务端 resume 真跑一次，拒绝 = cancel；失败的决策保留该行并在行上方给出本地化原因（`connector_approval_closed` / `connector_approval_not_found`），不做乐观删除 |
 | F19.7 | 无待审批时整块只留一行说明；有内容时列表内部滚动，不撑高页面 |

@@ -210,30 +210,65 @@ export function subscribeRouterEvents(since, handlers = {}) {
 export const listKnowledge = (agentId) =>
   get(`/api/knowledge${agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''}`)
 
-/** Streams thread events (replay then live). `handlers` gets {event, data}. */
+/**
+ * Streams thread events, replaying on a dropped connection.
+ *
+ * Today's agenthub answers every connect by resending the thread's whole
+ * history (`handleThreadEventStream` never reads `since`), so replay itself is
+ * the server's job and `ThreadView` merges the frames by message id. What the
+ * client still owes is the reconnect: the browser's `EventSource` retries only
+ * network failures and gives up on an HTTP error, so the retry is explicit and
+ * bounded here, exactly like `subscribeTaskEvents`.
+ *
+ * The `seq` cursor is forward compatibility: the frames carry no `seq` yet, so it
+ * stays 0 and no query string is sent. If the hub ever numbers its thread frames
+ * the same way it numbers task frames, `?since=` starts working without a client
+ * change (and without claiming a behaviour the server does not have).
+ *
+ * Both call shapes are accepted: `(id, handlers)` from the older screens and
+ * `(id, since, handlers)`.
+ */
 export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
-  // Older screens pass handlers second; keep that shape working while adding
-  // the `since` replay parameter used after a dropped stream.
-  const handlers = typeof sinceOrHandlers === 'object' && sinceOrHandlers !== null
-    ? sinceOrHandlers
-    : maybeHandlers
-  const since = typeof sinceOrHandlers === 'object' && sinceOrHandlers !== null ? 0 : sinceOrHandlers
-  const qs = since ? `?since=${encodeURIComponent(since)}` : ''
-  const source = new EventSource(`/api/threads/${id}/events${qs}`)
-  source.onmessage = (ev) => {
-    if (handlers.message) handlers.message(JSON.parse(ev.data))
+  const legacy = typeof sinceOrHandlers === 'object' && sinceOrHandlers !== null
+  const handlers = legacy ? sinceOrHandlers : maybeHandlers
+  let seq = legacy ? 0 : Number.isFinite(sinceOrHandlers) ? sinceOrHandlers : 0
+  let source = null
+  let timer = null
+  let closed = false
+  let retries = 0
+
+  const accept = (ev, fn) => {
+    if (!fn) return
+    let data
+    try { data = JSON.parse(ev.data) } catch { data = ev.data }
+    const frameSeq = Number(data?.seq ?? data?.Seq)
+    if (Number.isFinite(frameSeq) && frameSeq > seq) seq = frameSeq
+    fn(data)
   }
-  source.addEventListener('thread.agent', (ev) => {
-    if (handlers.agent) handlers.agent(JSON.parse(ev.data))
-  })
-  source.addEventListener('thread.message', (ev) => {
-    if (handlers.message) handlers.message(JSON.parse(ev.data))
-  })
-  source.onerror = (err) => {
-    if (handlers.error) handlers.error(err)
+
+  function connect() {
+    const qs = seq ? `?since=${encodeURIComponent(seq)}` : ''
+    source = new EventSource(`/api/threads/${id}/events${qs}`)
+    source.onmessage = (ev) => accept(ev, handlers.message)
+    source.addEventListener('thread.agent', (ev) => accept(ev, handlers.agent))
+    source.addEventListener('thread.message', (ev) => accept(ev, handlers.message))
+    source.onerror = (err) => {
+      if (handlers.error) handlers.error(err)
+      if (closed || retries >= 3) return
+      retries += 1
+      clearTimeout(timer)
+      timer = setTimeout(() => { if (!closed) connect() }, 1000)
+    }
   }
+
+  connect()
   return {
-    close: () => source.close(),
+    close: () => {
+      closed = true
+      clearTimeout(timer)
+      source.close()
+    },
+    get seq() { return seq },
   }
 }
 

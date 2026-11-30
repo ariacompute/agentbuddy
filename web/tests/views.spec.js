@@ -22,7 +22,7 @@ import {
   getSandbox, execSandbox, renewSandbox, terminateSandbox, refreshSandboxProviders,
   subscribeSandboxEvents,
   subscribeTaskEvents, subscribeThreadEvents, retryDelivery, batchGetResources,
-  uploadFile, fileContentUrl,
+  uploadFile, fileContentUrl, listFiles,
 } from '../src/lib/api.js'
 import { errorMessage } from '../src/lib/errors.js'
 
@@ -440,7 +440,7 @@ describe('ThreadView mentions and live frames', () => {
 
   it('appends streamed messages once and ignores duplicates', async () => {
     let handlers = null
-    subscribeThreadEvents.mockImplementation((id, hs) => {
+    subscribeThreadEvents.mockImplementation((id, since, hs) => {
       handlers = hs
       return { close: vi.fn() }
     })
@@ -461,6 +461,28 @@ describe('ThreadView mentions and live frames', () => {
     await nextTick()
     expect(wrapper.text()).toContain('agent reply')
   })
+
+  it('asks the stream to replay from the newest frame it has seen', async () => {
+    const cursors = []
+    let handlers = null
+    subscribeThreadEvents.mockImplementation((id, since, hs) => {
+      cursors.push(since)
+      handlers = hs
+      return { close: vi.fn() }
+    })
+    const { wrapper } = mountWith(ThreadView, { props: { id: '1' } })
+    await flushPromises()
+    expect(cursors).toEqual([0])
+
+    // Numbered frames move the cursor; an unnumbered one leaves it alone.
+    handlers.message({ ID: 'm1', seq: 7, Body: 'x' })
+    handlers.message({ ID: 'm2', Body: 'no seq' })
+    await nextTick()
+
+    // Re-subscribing (which a send does) asks from that cursor.
+    wrapper.vm.subscribe()
+    expect(cursors).toEqual([0, 7])
+  })
 })
 
 describe('ThreadView files, browser actions, ideas and persona', () => {
@@ -469,6 +491,9 @@ describe('ThreadView files, browser actions, ideas and persona', () => {
     // cases assert "not called", so each starts from zero.
     vi.clearAllMocks()
     fileContentUrl.mockReturnValue('/api/files/f1/content')
+    // No limit by default, so the guard stays out of the way unless a case asks
+    // for one (`listFiles` also keeps its mock across `clearAllMocks`).
+    listFiles.mockResolvedValue(undefined)
   })
 
   function mountThread(messages, agents = []) {
@@ -552,6 +577,34 @@ describe('ThreadView files, browser actions, ideas and persona', () => {
     await input.trigger('change')
     await flushPromises()
     expect(uploadFile).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('refuses a file above the server limit before sending a byte (F19.4)', async () => {
+    listFiles.mockResolvedValue({ files: [], maxBytes: 8 })
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['ninebytes'], 'big.txt'))
+
+    expect(uploadFile).not.toHaveBeenCalled()
+    expect(postThreadMessage).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(errorMessage('file_too_large'))
+    wrapper.unmount()
+  })
+
+  it('falls back to the server answer when the limit cannot be read', async () => {
+    listFiles.mockRejectedValue({ code: 'files_disabled' })
+    uploadFile.mockResolvedValue({ id: 'f8', name: 'ok.txt' })
+    postThreadMessage.mockResolvedValue({})
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'ok.txt'))
+
+    // No known ceiling is not "zero bytes": the upload still goes out and the
+    // server stays the authority on size.
+    expect(uploadFile).toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -938,7 +991,7 @@ describe('ThreadView delegation and pending replies', () => {
 
   it('fills a pending agent placeholder instead of duplicating it', async () => {
     let handlers = null
-    subscribeThreadEvents.mockImplementation((id, hs) => {
+    subscribeThreadEvents.mockImplementation((id, since, hs) => {
       handlers = hs
       return { close: vi.fn() }
     })
@@ -1152,7 +1205,7 @@ describe('ThreadView delegation and pending replies', () => {
 
   it('ignores a frame without an id and keeps the wait through an empty placeholder', async () => {
     let handlers = null
-    subscribeThreadEvents.mockImplementation((id, hs) => {
+    subscribeThreadEvents.mockImplementation((id, since, hs) => {
       handlers = hs
       return { close: vi.fn() }
     })
@@ -1235,7 +1288,7 @@ describe('ThreadView delegation and pending replies', () => {
 
   it('keeps the wait through a replayed old reply, then clears on a new one', async () => {
     let handlers = null
-    subscribeThreadEvents.mockImplementation((id, hs) => {
+    subscribeThreadEvents.mockImplementation((id, since, hs) => {
       handlers = hs
       return { close: vi.fn() }
     })
@@ -2923,6 +2976,59 @@ describe('SettingsView', () => {
     expect(stored.notify).toBe(false)
     expect(stored.voiceInput).toBe(false)
     expect(stored.quiet).toBe(30)
+  })
+
+  it('posts successive saves in call order, so a fast second click cannot lose the first', async () => {
+    const bodies = []
+    let release = null
+    request.mockImplementation((path, options) => {
+      if (path !== '/__shell/config' || options?.method !== 'POST') return Promise.resolve({})
+      bodies.push(options.body)
+      if (bodies.length === 1) {
+        // Hold the first write in flight: the second one has to wait rather than
+        // overtake it, which is what let an older snapshot win.
+        return new Promise((resolve) => { release = resolve })
+      }
+      return Promise.resolve({})
+    })
+    const { wrapper } = mountWith(SettingsView)
+    await flushPromises()
+
+    await wrapper.findAll('input[type="checkbox"]')[0].setValue(false)
+    await wrapper.find('input[type="number"]').setValue(45)
+    await flushPromises()
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toContain('"notify_quiet_minutes":0')
+
+    release({})
+    await flushPromises()
+
+    expect(bodies).toHaveLength(2)
+    // The queued snapshot already carries both changes, and it lands last.
+    expect(bodies[1]).toContain('"background":false')
+    expect(bodies[1]).toContain('"notify_quiet_minutes":45')
+  })
+
+  it('keeps saving after a refused write', async () => {
+    let attempts = 0
+    request.mockImplementation((path, options) => {
+      if (path !== '/__shell/config' || options?.method !== 'POST') return Promise.resolve({})
+      attempts += 1
+      return Promise.reject({ code: 'network_error' })
+    })
+    const { wrapper } = mountWith(SettingsView)
+    await flushPromises()
+
+    await wrapper.findAll('input[type="checkbox"]')[0].setValue(false)
+    await flushPromises()
+    expect(attempts).toBe(1)
+
+    // A failed POST must not poison the queue: the next switch still reaches
+    // the shell (a plain browser build fails every one of these, by design).
+    await wrapper.findAll('input[type="checkbox"]')[0].setValue(true)
+    await flushPromises()
+    expect(attempts).toBe(2)
   })
 
   it('resets every toggle to its default after a confirmation', async () => {

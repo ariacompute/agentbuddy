@@ -54,6 +54,30 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
     })
   })
 
+  it('takes over a computer card in the UI only, and releases it again (F11.4)', async () => {
+    await step(wd, 'computer-takeover', async () => {
+      await openComputers()
+      const cards = await wd.findAll(CSS, '.grid-agents > article.card')
+      // A live host may have no cards at all; the switch belongs to the card.
+      if (!cards.length) return
+      const writes = async () => (await requests()).filter(
+        (r) => r.path.startsWith('/api/computers') && r.method !== 'GET',
+      ).length
+      expect(await writes()).toBe(0)
+
+      await clickContaining(wd, t('hub', 'computerTakeover'), { tag: 'button' })
+      await waitForText(wd, t('hub', 'computerTakeoverHint'), info.timeoutMs)
+      expect(await pageText(wd)).toContain(t('hub', 'computerTakeoverOn'))
+      expect(await clickContaining(wd, t('hub', 'computerRelease'), { tag: 'button' })).toBeTruthy()
+      // The state is deliberately local: the hub has no takeover channel, so
+      // nothing may be sent for it.
+      expect(await writes()).toBe(0)
+
+      await waitFor(async () => !(await pageText(wd)).includes(t('hub', 'computerTakeoverOn')), 'release to clear the state')
+      expect(await pageText(wd)).toContain(t('hub', 'computerTakeover'))
+    })
+  })
+
   it('opens a lease drawer, runs a trial command and renews the lease', async () => {
     await step(wd, 'sandbox-trial', async () => {
       await openComputers()

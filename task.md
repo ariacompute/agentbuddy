@@ -2495,3 +2495,55 @@ F12.3 / F14.4 / F15.2）与会话页未传 `:persona` 的 P3-7。服务端只增
 | `cd agenthub && go test ./internal/...` | 全部包通过（registry / handlers 含新增 knowledge_ref 与注入用例） |
 
 桌面外壳与发布脚本未改动，M56 的 cargo / scripts / e2e 结果仍然适用。
+
+## M58 — 完整度评估 v2「优先修复建议」1–6（2026-11-30）
+
+v2 报告（评估对象 `58c2416`）的 6 条优先建议逐条落地。其中两条的判断与报告措辞不同，均以代码为准：
+「线程侧 SSE 重放」在现有 agenthub 上不可实现（`handleThreadEventStream` 不读 `since`、
+`threads.Message` 无 `Seq`），故改做退避重连 + 游标前向兼容并改正 F5.8 表述；「`/__shell/config`
+字段级合并」外壳本来就是逐字段合并，真正的乱序覆盖在客户端（设置页每次提交全量快照），故改为
+客户端写入串行化，并用 Rust 用例钉住外壳的合并语义。
+
+### 1. 改动
+
+- **N1（P1）审批卡文案**：`ApprovalCard` 的三个按钮改读 `useCopy('workspace')`（`approvalApprove` /
+  `approvalReject` / `approvalView` 只在该表里），`approvalBody` 仍走 `task`。新增
+  `web/tests/copy-keys.spec.js`：按文件里 `useCopy('ns')` 声明建立别名→命名空间映射，断言
+  539 处字面量 `t('键')` 在所属命名空间的英文表里存在且非空；12 处非字面量调用以
+  `文件::表达式` 精确白名单钉住。修复前该守卫正好报出三处缺口。
+- **N10 六条 flaky E2E**：`connect.spec` 的无效地址/不可达改 `waitForSelectorText` 与文本轮询
+  （不再在 tone 与文案之间读）、notify 读回前先等 `notifyEnabled===false`、语言用例去掉与导航
+  抢时序的 `location.reload()`；`connectors.spec` 展开动作后等请求计数到位；`settings-i18n-theme.spec`
+  改用 `section[data-settings='notify']`（`SettingsView` 相应加 `data-settings` 标记）。
+- **N10 设置写入竞态**：`SettingsView.save()` 改为 promise 链排队——快照在控件变化时取好、按调用
+  顺序落地，两次快速操作不会再让旧快照覆盖新值；`shell.rs` 补
+  `a_partial_config_post_leaves_every_other_field_alone` 钉住逐字段合并。
+- **N2 线程流**：`subscribeThreadEvents` 照 `subscribeTaskEvents` 重写（帧内 `seq`/`Seq` 游标、
+  掉线 1s 后最多重连 3 次、`close()` 清定时器、两种入参形态都接受）；`ThreadView` 维护
+  `threadSeq` 并在每次重新订阅时传入。服务端不发编号时游标恒为 0、行为与之前一致。
+- **N4 stub 批量取名**：`POST /api/resources/batch`（按请求顺序去重、上限 100、未知 id 进
+  `missing`）+ 一条路由探针 + in-process 四条断言（命中/缺失/空体/截断）。
+- **N3 会话附件上限**：`ThreadView` 挂载时读 `listFiles().maxBytes`，`onAttachPicked` 在
+  `uploadFile` 之前比对，超限只给本地化 `file_too_large`，一个字节都不发。
+- **新特性 e2e（8 条）**：`fixtures` 增加一条 `origin=browser` 消息、一条带 `Suggestion` 的消息、
+  以及 `agent-1` 的 `avatar_ref`；`threads.spec` 补动作卡 / 附件重载 / 头像 / 建议接受·编辑·驳回，
+  `computers-schedules.spec` 补接管（并断言零写请求），`persona-knowledge-files.spec` 补
+  `knowledge_ref` 保存后读回。
+- **顺手修掉的门禁随机红**：`files.spec` 的两条上传失败断言改用 `vi.waitFor`（等效果而非一拍）；
+  `e2e-stub-http.spec` 的消息条数改成相对计数。
+- 文档：`requirements.md` 的 F5.8 表述与 F19.4 双路径、四条特性行标注桌面旅程；`AGENTS.md`
+  加「文案键守卫」并把 web/desktop 的用例与语句数更新；`releasenotes(=_cn)` 补 fix 段落。
+
+### 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **40 spec / 1102 用例全绿** |
+| `cd web && bun run test:coverage` | 四项 **100%**（13754 语句、2561 分支、546 函数、13754 行） |
+| `cd desktop && bun run test` | **25 spec / 490 用例全绿** |
+| `cd desktop && bun run test:coverage` | 四项 **100%**（3517 语句、1292 分支、255 函数、3517 行） |
+| `cd desktop/src-tauri && cargo test` | **291 用例全绿**（含新增的 config 字段级合并用例） |
+| `E2E_CONTRACT_ONLY=1 bun run test:e2e` | 16 条契约全绿（stub 13 条含 80 条路由探针 + cross-repo 3 条） |
+| `make e2e`（Linux 权威路径，连续 3 次） | 每次 **16 spec / 139 用例全绿**（`run.json` 记 `platform: linux`，未出现 `authoritative platform` 失败项） |
+
+对比：v2 报告记录完整 E2E 七次运行六次红、131 条用例；本轮 139 条用例连续三次全绿。

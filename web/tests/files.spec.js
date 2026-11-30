@@ -160,9 +160,12 @@ describe('FilesView', () => {
     await wrapper.find('.files-drop').trigger('drop', {
       dataTransfer: { files: [new File(['hi'], 'a.txt')] },
     })
-    await flushPromises()
 
-    expect(wrapper.text()).toContain('The file store could not read or write those bytes.')
+    // Wait for the effect, not for one tick: a single flush can pass before the
+    // rejected upload has been rendered, which made this case randomly red.
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('The file store could not read or write those bytes.')
+    })
     expect(wrapper.findAll('button').some((b) => b.text().includes('Retry'))).toBe(true)
   })
 
@@ -174,12 +177,13 @@ describe('FilesView', () => {
     await wrapper.find('.files-drop').trigger('drop', {
       dataTransfer: { files: [new File(['hi'], 'a.txt')] },
     })
-    await flushPromises()
 
     // An unmapped code still shows something rather than an empty banner: the
     // convention is that the store carries the machine code and the view prints
     // it when no translation exists.
-    expect(wrapper.find('.banner-error').text()).toContain('network_error')
+    await vi.waitFor(() => {
+      expect(wrapper.find('.banner-error').text()).toContain('network_error')
+    })
   })
 
   it('deletes only after the confirmation, then reloads', async () => {

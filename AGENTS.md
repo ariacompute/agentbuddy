@@ -102,8 +102,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（39 个 spec、**1090** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（13680 条语句、2532 个分支、542 个函数、13680 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（40 个 spec、**1102** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（13754 条语句、2561 个分支、546 个函数、13754 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -122,6 +122,11 @@ desktop/
   端点导出零例外；新增封装却忘了接界面会直接红。
   `tests/round4.spec.js` 按「界面 → 端点」逐面钉住正常与异常双路径（知识库、资源新建、
   连接器动作、计算机卡片、调度策略/详情、@提及与解除订阅），防止「有封装无界面」回归。
+- **文案键守卫**：`tests/copy-keys.spec.js` 静态扫描 `src/**` 的 `t()` 调用，按文件里
+  `useCopy('ns')` 决定的命名空间断言字面量键存在且非空（当前 539 处）。缺键返回 `undefined`
+  在模板里渲染成空白，覆盖率与 `copy-fallback.spec.js` 都拦不住——`ApprovalCard` 的三个按钮
+  就这样在 13 语下全空过了一轮。12 处非字面量调用（`t(key)`、`t(map[x])`）以
+  `文件::表达式` 白名单钉住，增删都要显式改表。
 - **系统通知**：工作台只经 `notifyShell()` → `POST /__shell/notify` 投递（`{title, body, link}`），
   标题在发送瞬间用 `useCopy('workspace')` 解析（**不能传 copy key**），且必须 fire-and-forget
   （`Promise.resolve(...).catch()`）；外壳的 `notify_enabled` / `notify_quiet_minutes` 由
@@ -147,8 +152,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **488** 用例、
-  **3478** 语句、**1282** 分支、**255** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **490** 用例、
+  **3517** 语句、**1292** 分支、**255** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的

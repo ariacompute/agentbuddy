@@ -1114,6 +1114,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partial_config_post_leaves_every_other_field_alone() {
+        // The settings screen saves the whole preference block, but the workbench
+        // and the connect page post single-field patches (`{lang}`,
+        // `{notify_enabled}`). That only works because the handler merges per
+        // field: a request that names one key must not reset the rest, which is
+        // what a whole-object replace would do to whatever the other page just
+        // wrote.
+        let state = state().await;
+        let first = serde_json::json!({
+            "server_url": "http://127.0.0.1:3500",
+            "background": false,
+            "notify_enabled": false,
+            "notify_quiet_minutes": 5,
+            "lang": "ar",
+        });
+        let (status, _) = decode(handle(&state, post_json("/__shell/config", first)).await).await;
+        assert_eq!(status, StatusCode::OK);
+
+        // One field, as the workbench's `pushShellConfig({ lang })` sends it.
+        let (status, _) = decode(
+            handle(&state, post_json("/__shell/config", serde_json::json!({ "lang": "ja" }))).await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let saved = state.store.load();
+        assert_eq!(saved.lang, "ja");
+        assert_eq!(saved.server_url, "http://127.0.0.1:3500");
+        assert!(!saved.background);
+        assert!(!saved.notify_enabled);
+        assert_eq!(saved.notify_quiet_minutes, 5);
+    }
+
+    #[tokio::test]
     async fn a_bad_policy_is_refused_by_both_settings_routes_before_it_is_saved() {
         for path in ["/__shell/config", "/__shell/executor"] {
             let state = state().await;

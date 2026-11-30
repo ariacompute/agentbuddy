@@ -188,11 +188,14 @@ describe('workspace and threads', () => {
   })
 
   it('appends a plain message and reports no delegation', async () => {
+    // Counted relative to the fixture: the seeded conversation grows as more of
+    // its shapes are covered, and a hard number here only pins the seed.
+    const before = stub.state.fixtures.messages['thread-1'].length
     const res = await call('POST', '/api/threads/thread-1/messages', { body: { body: 'hello' } })
     expect(res.json.message.Body).toBe('hello')
     expect(res.json.delegated).toEqual([])
     expect(res.json.routed).toBe(false)
-    expect(stub.state.fixtures.messages['thread-1']).toHaveLength(3)
+    expect(stub.state.fixtures.messages['thread-1']).toHaveLength(before + 1)
   })
 
   it('delegates a mention and pushes the agent reply over SSE', async () => {
@@ -410,6 +413,31 @@ describe('knowledge and resources', () => {
     const explicit = await call('POST', '/api/resources', { body: { id: 'resource-client-1', name: 'y' } })
     expect(explicit.json.id).toBe('resource-client-1')
     expect(stub.state.fixtures.resources.at(-1).display_name).toBe('y')
+  })
+
+  it('answers a batch lookup in request order, naming what it cannot see', async () => {
+    const res = await call('POST', '/api/resources/batch', {
+      body: { ids: ['resource-2', 'nope', 'resource-2', '', null, 'resource-1'] },
+    })
+    expect(res.status).toBe(200)
+    // Deduped, in request order, and the absent id is reported rather than
+    // silently dropped: the console's fallback is the raw id.
+    expect(res.json.resources.map((r) => r.id)).toEqual(['resource-2', 'resource-1'])
+    expect(res.json.missing).toEqual(['nope'])
+
+    // An empty or malformed body is a well-formed answer with nothing in it.
+    expect((await call('POST', '/api/resources/batch', { body: {} })).json).toEqual({ resources: [], missing: [] })
+    expect((await call('POST', '/api/resources/batch', { body: { ids: 'nope' } })).json).toEqual({ resources: [], missing: [] })
+  })
+
+  it('caps a batch lookup at the server ceiling of 100 ids', async () => {
+    // 101 ids: the last one is past the ceiling and never answered, which is
+    // the same silent truncation the real endpoint documents.
+    const ids = Array.from({ length: 101 }, (_, i) => `bulk-${i}`)
+    ids[0] = 'resource-1'
+    const res = await call('POST', '/api/resources/batch', { body: { ids } })
+    expect(res.json.resources).toHaveLength(1)
+    expect(res.json.missing).toHaveLength(99)
   })
 
   it('refuses a create that repeats an id', async () => {

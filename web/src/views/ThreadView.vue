@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources, uploadFile, fileContentUrl } from '../lib/api.js'
+import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources, listFiles, uploadFile, fileContentUrl } from '../lib/api.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useCopy } from '../lib/use-copy.js'
@@ -38,6 +38,9 @@ const replyWatermark = ref(0)
 // A localized reason the send produced no reply (no agent, refused delegation).
 const notice = ref('')
 let sub = null
+// Replay cursor for the thread stream. The frames carry no `seq` today, so it
+// stays 0; it is kept here because this screen re-subscribes after each send.
+let threadSeq = 0
 // Timers that poll a fresh GET for asynchronously routed replies.
 const refreshTimers = new Set()
 // Counter behind the ids of echoed rows, so a send has a row to hang its status
@@ -60,6 +63,22 @@ const ideas = computed(() => messages.value.filter(
 // clip is in flight, exactly like the shared-files screen.
 const attachInput = ref(null)
 const uploading = ref(false)
+// F19.4: the ceiling is the server's `maxBytes`, read from the same listing the
+// shared-files screen uses, so a clip that is too large is refused here instead
+// of being uploaded and rejected on the last byte. 0 means "no limit known"
+// (the files feature is off or the read failed) and falls through to the server.
+const maxBytes = ref(0)
+
+async function loadFileLimit() {
+  try {
+    const data = await listFiles()
+    maxBytes.value = Number(data?.maxBytes) || 0
+  } catch {
+    // `files_disabled` and an unreachable server are both legitimately "no
+    // local limit"; the upload itself still reports the server's answer.
+    maxBytes.value = 0
+  }
+}
 
 // The conversation's live status: sending the POST first, then why nothing came
 // back or which agent we are still waiting on. It renders under the newest
@@ -545,6 +564,12 @@ async function onAttachPicked(event) {
   // Reset first: choosing the same file twice must still fire a change event.
   if (event.target) event.target.value = ''
   if (!file) return
+  // Same pre-flight as `/files` (`FilesView.send`): the whole point of the
+  // limit is not to ship the bytes first and be told no.
+  if (maxBytes.value > 0 && file.size > maxBytes.value) {
+    error.value = errorMessage('file_too_large')
+    return
+  }
   uploading.value = true
   error.value = ''
   try {
@@ -614,16 +639,22 @@ async function load() {
 function subscribe() {
   if (sub) sub.close()
   const receive = (msg) => {
+    // Today's thread frames carry no `seq`: the server resends the whole history
+    // on every connect and `appendMessage` merges by id. Tracking the cursor
+    // here only keeps it correct across this screen's own re-subscribes (and
+    // starts sending `since` if the hub ever numbers thread frames).
+    const frameSeq = Number(msg?.seq ?? msg?.Seq)
+    if (Number.isFinite(frameSeq) && frameSeq > threadSeq) threadSeq = frameSeq
     appendMessage(msg)
     settleIfReplied()
   }
-  sub = subscribeThreadEvents(props.id, {
+  sub = subscribeThreadEvents(props.id, threadSeq, {
     message: receive,
     agent: receive,
   })
 }
 
-onMounted(() => { load(); workbench.refreshTasks() })
+onMounted(() => { load(); loadFileLimit(); workbench.refreshTasks() })
 onUnmounted(() => {
   if (sub) sub.close()
   clearRefreshTimers()

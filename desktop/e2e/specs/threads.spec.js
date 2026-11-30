@@ -85,8 +85,100 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
     })
   })
 
-  it.skipIf(!fixtures)('clears all messages after a confirmation, keeping the thread', async () => {
-    await step(wd, 'clear-messages', async () => {
+  // F12.3 — a browser-labelled turn is a structured object, and has to read as
+  // an action card instead of dumping JSON at the reader.
+  it.skipIf(!fixtures)('renders a browser-origin turn as an action card, not as JSON', async () => {
+    await step(wd, 'thread-browser-action', async () => {
+      await openDetail()
+      const card = await waitForElement(wd, CSS, '.browser-action', info.timeoutMs)
+      const text = await wd.text(card)
+      expect(text).toContain('click')
+      expect(text).toContain('https://example.invalid/orders')
+      expect(await pageText(wd)).not.toContain('{"action"')
+    })
+  })
+
+  // F12.2 / P3-7 — a shared file rides in the message body as a marker and the
+  // agent's persona avatar is the nested object, not the registry row.
+  it.skipIf(!fixtures)('attaches a file to the conversation and keeps the link across a reload', async () => {
+    await step(wd, 'thread-attach', async () => {
+      await openDetail()
+      await wd.execute(`
+        const input = document.querySelector('.composer input[type="file"]');
+        const file = new File(['hello e2e'], 'notes.txt', { type: 'text/plain' });
+        let assigned = false;
+        try { const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; assigned = input.files.length === 1 } catch (e) { assigned = false }
+        if (!assigned) Object.defineProperty(input, 'files', { value: [file], configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      `)
+      if (info.backend === 'stub') {
+        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/files'), 'file upload', info.timeoutMs)
+        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/threads/thread-1/messages'), 'the message carrying the marker', info.timeoutMs)
+      }
+      const link = await waitForElement(wd, CSS, '.msg-body a[download]', info.timeoutMs)
+      expect(await wd.attribute(link, 'href')).toContain('/api/files/')
+      // The marker lives in the stored body, so the link is still there after a
+      // reload (that is the whole point of persisting it).
+      await wd.execute('window.location.reload()')
+      await waitForElement(wd, CSS, '.msg-body a[download]', info.timeoutMs)
+    })
+  })
+
+  it.skipIf(!fixtures)('renders the agent persona avatar in the conversation', async () => {
+    await step(wd, 'thread-avatar', async () => {
+      if (info.backend !== 'stub') return
+      await openDetail()
+      const img = await waitForElement(wd, CSS, '.msg .avatar img', info.timeoutMs)
+      expect(await wd.attribute(img, 'src')).toContain('planner.png')
+    })
+  })
+
+  // F15.2 — accept, edit and dismiss. Each case starts from the fixture, so the
+  // single suggestion card is untouched by the one before it.
+  it.skipIf(!fixtures)('accepts a suggestion as an ordinary turn', async () => {
+    await step(wd, 'thread-suggestion-accept', async () => {
+      await openDetail()
+      await waitForText(wd, t('thread', 'ideaAccept'), info.timeoutMs)
+      await clickContaining(wd, t('thread', 'ideaAccept'), { tag: 'button' })
+      if (info.backend === 'stub') {
+        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/threads/thread-1/messages'), 'the accepted idea as a turn', info.timeoutMs)
+      }
+      await waitForText(wd, t('thread', 'ideaAccepted'), info.timeoutMs)
+    })
+  })
+
+  it.skipIf(!fixtures)('edits a suggestion in place before accepting it', async () => {
+    await step(wd, 'thread-suggestion-edit', async () => {
+      await openDetail()
+      await waitForText(wd, t('thread', 'ideaEdit'), info.timeoutMs)
+      await clickContaining(wd, t('thread', 'ideaEdit'), { tag: 'button' })
+      const area = await waitForElement(wd, CSS, '.thread-side textarea', info.timeoutMs)
+      await wd.clear(area)
+      await wd.type(area, 'edited refund policy')
+      await clickContaining(wd, t('thread', 'ideaSave'), { tag: 'button' })
+      if (info.backend === 'stub') {
+        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/threads/thread-1/messages'), 'the edited idea as a turn', info.timeoutMs)
+      }
+      await waitForText(wd, t('thread', 'ideaAccepted'), info.timeoutMs)
+    })
+  })
+
+  it.skipIf(!fixtures)('dismisses a suggestion for this visit only', async () => {
+    await step(wd, 'thread-suggestion-dismiss', async () => {
+      await openDetail()
+      await waitForText(wd, t('thread', 'ideaDismiss'), info.timeoutMs)
+      await clickContaining(wd, t('thread', 'ideaDismiss'), { tag: 'button' })
+      await waitFor(async () => {
+        const panel = await tryFind(wd, CSS, '.thread-side')
+        return panel ? !(await wd.text(panel)).includes('Refund policy') : false
+      }, 'the suggestion card to go', info.timeoutMs)
+      // Dismissal hides the panel entry, not the conversation: the message that
+      // carried the suggestion is still there.
+      expect(await pageText(wd)).toContain('Try the refund policy')
+    })
+  })
+
+  it.skipIf(!fixtures)('clears all messages after a confirmation, keeping the thread', async () => {    await step(wd, 'clear-messages', async () => {
       await openDetail()
       await clickContaining(wd, t('thread', 'clearMessages'), { tag: 'button' })
       await waitForElement(wd, CSS, '[role="dialog"]')

@@ -5,6 +5,7 @@ import { flushPromises } from '@vue/test-utils'
 import { useWorkbenchStore } from '../src/lib/workbench-store.js'
 import { useAuthStore } from '../src/lib/auth-store.js'
 import { setLang } from '../src/lib/use-copy.js'
+import { workspaceCopy } from '../src/lib/copy/workspace-copy.js'
 import { mountWith } from './helpers/vue-utils.js'
 
 // Auto-mock the API surface so no component reaches the network.
@@ -582,6 +583,20 @@ describe('NotificationCenter', () => {
 })
 
 describe('ApprovalCard', () => {
+  it('labels all three buttons from the approval copy, not from the task table', () => {
+    // The three keys used to be read from `useCopy('task')`, where they do not
+    // exist: the body rendered and every button was blank in all 13 languages.
+    const { wrapper } = mountWith(ApprovalCard, {
+      props: { task: { id: 't0', resourceId: 'A', status: { state: 'input-required' } } },
+    })
+    const labels = wrapper.findAll('button').map((b) => b.text().trim())
+    expect(labels).toEqual([
+      workspaceCopy.en.approvalApprove,
+      workspaceCopy.en.approvalReject,
+      workspaceCopy.en.approvalView,
+    ])
+  })
+
   it('approves a task via the API', async () => {
     const { wrapper } = mountWith(ApprovalCard, {
       props: { task: { id: 't1', resourceId: 'A', status: { state: 'input-required' } } },

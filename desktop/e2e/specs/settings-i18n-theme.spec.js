@@ -129,15 +129,14 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
   it('persists notification on/off and quiet minutes into the shell settings', async () => {
     await step(wd, 'notification-settings', async () => {
       await openSettings()
-      // There are four switches and two number fields on this screen: scope both
-      // locators to the notifications card, otherwise the first match is the
-      // "background" switch and notifyEnabled never changes. Key off structure
-      // rather than the heading text so a non-English locale cannot break it.
-      const section = `(//section[.//input[@type='number']])[1]`
+      // Scope both locators to the notifications card by its `data-settings`
+      // marker. Structure ("the first section that has a number input") and the
+      // heading text both vary with layout and language; the marker does not.
+      const section = `//section[@data-settings='notify']`
       const toggle = await waitForElement(wd, XPATH, `${section}//label[contains(@class,'switch')]//input[@type='checkbox']`)
       await wd.click(toggle)
       await type(wd, XPATH, `${section}//input[@type='number']`, '30', { clear: true })
-      await wd.execute(`const el = document.querySelector('.grid.grid-2 input[type="number"]'); el.dispatchEvent(new Event('change', { bubbles: true }));`)
+      await wd.execute(`const el = document.querySelector('section[data-settings="notify"] input[type="number"]'); el.dispatchEvent(new Event('change', { bubbles: true }));`)
       await waitFor(async () => {
         const cfg = await proxy.config()
         return cfg.body.notifyEnabled === false && cfg.body.notifyQuietMinutes === 30

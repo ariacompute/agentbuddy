@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LANGUAGES } from '../harness/config.mjs'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, click, pageFetch, rootState, step, waitForElement, waitFor, tryFind,
+  CSS, click, pageFetch, rootState, step, waitForElement, waitFor, tryFind, waitForSelectorText,
 } from '../driver/helpers.mjs'
 
 const { info, wd, proxy, reset } = e2eContext()
@@ -46,8 +46,12 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
 
   it('mirrors the chosen language onto <html lang|dir> and translates the form', async () => {
     await step(wd, 'connect-page-language', async () => {
-      await wd.execute(`window.localStorage.setItem('agentbuddy.lang', 'ar'); location.reload()`)
+      // The connect page resolves its language from `agentbuddy.lang` at load
+      // time (assets/shell.html), so setting the key and navigating is enough.
+      // A reload here raced the navigation that follows it.
+      await wd.execute(`window.localStorage.setItem('agentbuddy.lang', 'ar')`)
       const boot = await goToConnectPage()
+      await waitFor(async () => (await rootState(wd)).lang === 'ar', 'the RTL language to apply')
       const state = await rootState(wd)
       expect(state.lang).toBe('ar')
       expect(state.dir).toBe('rtl')
@@ -63,13 +67,16 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
       await wd.clear(server)
       await click(wd, CSS, '#connect')
       await waitFor(async () => (await wd.attribute(await waitForElement(wd, CSS, '#status'), 'data-tone')) === 'bad', 'empty-address status')
+      // Wait for the text itself: `data-tone` flipping to "bad" and the label
+      // being readable are two commands, and a read between them can be empty.
+      await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errEmpty, info.timeoutMs)
       expect(await wd.text(await waitForElement(wd, CSS, '#status'))).toBe(boot.tables.en.errEmpty)
 
       await wd.clear(server)
       await wd.type(server, 'not a url')
       await click(wd, CSS, '#connect')
-      const status = await waitForElement(wd, CSS, '#status')
-      expect(await wd.text(status)).toBe(boot.tables.en.errInvalid)
+      await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errInvalid, info.timeoutMs)
+      expect(await wd.text(await waitForElement(wd, CSS, '#status'))).toBe(boot.tables.en.errInvalid)
     })
   })
 
@@ -88,6 +95,14 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
         const status = await tryFind(wd, CSS, '#status')
         return status ? (await wd.attribute(status, 'data-tone')) === 'bad' : false
       }, 'probe to finish', info.timeoutMs)
+      // The tone is terminal before the label is readable; poll the label too so
+      // the assertion never reads a status element mid-replacement.
+      await waitFor(async () => {
+        const status = await tryFind(wd, CSS, '#status')
+        if (!status) return false
+        const text = await wd.text(status).catch(() => '')
+        return [boot.tables.en.errUnreachable, boot.tables.en.errUnexpected].includes(text)
+      }, 'the localised probe reason', info.timeoutMs)
       const message = await wd.text(await waitForElement(wd, CSS, '#status'))
       expect([boot.tables.en.errUnreachable, boot.tables.en.errUnexpected]).toContain(message)
       expect(await tryFind(wd, CSS, '#form-card')).toBeTruthy()
@@ -115,6 +130,9 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
     await step(wd, 'connect-page-prefs', async () => {
       await goToConnectPage()
       await click(wd, CSS, '#notify')
+      // The page posts the preference asynchronously; reading it back in the
+      // same tick returned the pre-click value once in seven runs.
+      await waitFor(async () => (await pageFetch(wd, '/__shell/config')).body.notifyEnabled === false, 'notification switch to persist')
       const before = await pageFetch(wd, '/__shell/config')
       expect(before.body.notifyEnabled).toBe(false)
       const quiet = await waitForElement(wd, CSS, '#quiet')

@@ -147,6 +147,32 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   The task list now resolves the ids it can see in one `POST /api/resources/batch`
   (deduped, capped at the server's 100). Ids the registry cannot answer for, and a
   failed batch, both fall back to the id, so a lookup problem never empties a list.
+- **Approval buttons say what they do**: the workbench's approval card asked its
+  `task` copy table for `approvalApprove` / `approvalReject` / `approvalView`,
+  which only exist in `workspace`. A missing key resolves to `undefined`, so all
+  three buttons were blank in all thirteen languages while the body rendered
+  normally. The card now reads the `workspace` namespace, and
+  `tests/copy-keys.spec.js` checks every literal `t('key')` in `src/**` against
+  the namespace its own `useCopy('ns')` chose — the guard that would have caught it
+  (dynamic keys are pinned by an exact allow-list, so a new one has to be declared).
+- **Settings saves cannot overtake each other**: every control on the settings
+  screen posts the whole preference block, so two quick changes could arrive out
+  of order and let the older snapshot win (flip background, then type quiet
+  minutes, and background reverts). Writes are now queued: the snapshot is taken
+  when the control changes and replayed in that order. The shell side already
+  merges per field, which `cargo test` now pins so a single-field patch from the
+  connect page (`{lang}`, `{notify_enabled}`) cannot reset the rest.
+- **Thread stream reconnects on its own terms**: `subscribeThreadEvents` no longer
+  relies on the browser's implicit retry. It retries a dropped stream up to three
+  times a second apart (then stops), and keeps a `seq` cursor from the frames it
+  sees — a no-op today, because agenthub resends the whole thread history on every
+  connect and its messages carry no `seq`, which is why the transcript merges by
+  message id. If the hub ever numbers thread frames the query string starts
+  working with no client change.
+- **One size ceiling for every upload**: the composer's paperclip now reads the
+  server's `maxBytes` (the same listing the shared-files screen uses) and refuses
+  an oversized file before sending a byte, instead of uploading it in full to be
+  rejected at the end.
 - **Deletes mean gone**: agenthub answers 404 — no longer 204 — when a delete targets an
   id the caller cannot see, so a goal, channel, computer or file removed on another
   machine comes back as `schedule_not_found` / `channel_not_found` / `computer_not_found` /
@@ -325,10 +351,17 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **39 spec files, 1090 cases**, all offline.
+  handler). **40 spec files, 1102 cases**, all offline.
+- **Every literal copy key is checked against its own namespace**:
+  `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
+  declares, and asserts every literal `t('key')` resolves to a non-empty English
+  string in that table (539 call sites today). The twelve non-literal sites
+  (`t(key)`, `t(map[x])`) are an exact allow-list, so a new indirection has to be
+  declared on purpose. This is the guard the three blank approval buttons would
+  have tripped.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (13680 statements, 2532 branches, 542 functions,
-  13680 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (13754 statements, 2561 branches, 546 functions,
+  13754 lines). No defensive arm is left untested and no file is excluded from the
   report.
 - **Assertions wait for effects, not for a tick.** One `flushPromises` after a
   click is a race the moment the machine is busy: the click's promise chain can
@@ -338,11 +371,11 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **25 spec files, 488 cases** over the icon encoder, the version
+  of trusting them: **25 spec files, 490 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included) and the
   entry-point helper — **100%** of statements, lines, branches and functions
-  (3478 / 3478 / 1282 / 255), again with no exclusion. It needs no Rust toolchain, so
+  (3517 / 3517 / 1292 / 255), again with no exclusion. It needs no Rust toolchain, so
   CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
   `src-tauri/icons` holds exactly five entries: `tauri icon` leaves android/,
@@ -358,7 +391,7 @@ The node lives in the Rust process. The web view only reads its state through
   rewriting, streaming, the origin gate), config (language fallback, per-server
   session storage, the plaintext migration), i18n (every locale carries every key
   in English order, codes pinned to `web/src/lib/languages.js`) and the tray
-  mapping — 290 cases, including this round's tray badge (`badge_text` /
+  mapping — 291 cases, including this round's tray badge (`badge_text` /
   `title_for`: zero, `99+`, one assertion per language) and five for static
   file serving (the real `app_version_stamp()` shape instead of a copy of its
   format string; a client route answered with the shell and a **per-response**
@@ -372,7 +405,7 @@ The node lives in the Rust process. The web view only reads its state through
 - **The desktop lane drives the real client**: `desktop/e2e` launches the debug
   binary through `tauri-driver` and `WebKitWebDriver`, reads visible text and
   clicks elements, and asserts through the request log rather than through the
-  store — **16 spec files / 131 cases**, Linux is the authoritative platform and
+  store — **16 spec files / 139 cases**, Linux is the authoritative platform and
   any other host records itself as advisory. The stub behind it answers every
   endpoint the screens call, including the three this round added for abilities
   (one record, the resolved package, the delivery that answers a task id), and
@@ -385,3 +418,18 @@ The node lives in the Rust process. The web view only reads its state through
   the one shared WebView in Chinese, which made whichever file ran next look for
   English labels and time out — it now restores English in `afterAll`. The
   screenshots cover 16 routes in both languages, 32 PNGs.
+- **The journeys were flaky; the waits were the cause.** Seven consecutive full
+  Linux runs used to fail six times, with a different set each run: a status read
+  taken between "the tone flipped" and "the label is readable", a request count
+  read in the same tick as the click that triggers it, a preference read back
+  before its POST landed, a notification card located by "the first section that
+  contains a number field". All four now wait for the effect (and the settings
+  card carries a `data-settings` marker instead of a positional XPath); three
+  consecutive full runs pass 139/139 with no failures. The eight new journeys are
+  this round's five §3.1 features plus the thread persona avatar: takeover is
+  UI-only (asserted by counting `/api/computers` writes), a file uploaded through
+  the paperclip survives a reload, a browser-origin turn renders as an action
+  card, a suggestion is accepted / edited / dismissed, the persona avatar comes
+  from the nested `avatar_ref`, and a saved `knowledge_ref` is read back from the
+  resource. `POST /api/resources/batch` joined the stub with its own probe, so the
+  task list's name lookup is contract-tested instead of always falling back.

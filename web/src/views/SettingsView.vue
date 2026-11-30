@@ -262,8 +262,7 @@ async function toggleExecutor(next, event) {
   await saveExecutor()
 }
 
-async function saveExecutor() {
-  executorError.value = ''
+async function saveExecutor() {  executorError.value = ''
   executorSaved.value = false
   try {
     const res = await request('/__shell/executor', {
@@ -315,22 +314,29 @@ function saveLocal() {
   applyTheme()
 }
 
-async function save() {
+// Every control saves the whole preference block, so two saves arriving out of
+// order would let the older snapshot win — flip the background switch and then
+// type into quiet minutes quickly and `background` could revert. The snapshot is
+// taken when `save()` is called; the queue is what keeps the arrival order the
+// same as the click order.
+let saveChain = Promise.resolve()
+
+function save() {
   saveLocal()
-  try {
-    await request('/__shell/config', {
-      method: 'POST',
-      body: JSON.stringify({
-        // The theme travels with the rest: the shell is the only place that can
-        // keep it across a restart (the window's origin changes every launch).
-        theme: themeLight.value ? 'light' : 'dark',
-        background: background.value,
-        notify_enabled: notify.value,
-        notify_quiet_minutes: quiet.value,
-        upgrade_auto_check: upgradeAuto.value,
-      }),
-    })
-  } catch (e) { /* not running inside the desktop shell */ }
+  const body = JSON.stringify({
+    // The theme travels with the rest: the shell is the only place that can
+    // keep it across a restart (the window's origin changes every launch).
+    theme: themeLight.value ? 'light' : 'dark',
+    background: background.value,
+    notify_enabled: notify.value,
+    notify_quiet_minutes: quiet.value,
+    upgrade_auto_check: upgradeAuto.value,
+  })
+  saveChain = saveChain
+    .then(() => request('/__shell/config', { method: 'POST', body }))
+    // Not running inside the desktop shell: there is nothing to persist and
+    // nothing the user could do about it.
+    .catch(() => {})
   // The switch has to take effect now, not after the next reload: the workbench
   // reads these through shell-settings.js, and the cache would otherwise serve
   // the previous answer for up to a minute.
@@ -367,7 +373,7 @@ function reset() {
         </select>
       </section>
 
-      <section class="card stack">
+      <section class="card stack" data-settings="theme">
         <h2 class="card-title">{{ t('theme') }}</h2>
         <div class="row row-wrap">
           <button class="btn btn-sm" :class="!themeLight ? 'btn-primary' : 'btn-ghost'" @click="themeLight = false; save()">{{ t('themeDark') }}</button>
@@ -375,13 +381,15 @@ function reset() {
         </div>
       </section>
 
-      <section class="card stack">
+      <section class="card stack" data-settings="background">
         <h2 class="card-title">{{ t('background') }}</h2>
         <p class="muted" style="font-size:12px">{{ t('backgroundNote') }}</p>
         <label class="switch"><input type="checkbox" v-model="background" @change="save" /><span>{{ background ? 'on' : 'off' }}</span></label>
       </section>
 
-      <section class="card stack">
+      <!-- The marker is what the E2E journey (and any future locator) uses: the
+           card order and the heading language both vary, the attribute does not. -->
+      <section class="card stack" data-settings="notify">
         <h2 class="card-title">{{ t('notify') }}</h2>
         <p class="muted" style="font-size:12px">{{ t('notifyNote') }}</p>
         <label class="switch"><input type="checkbox" v-model="notify" @change="save" /><span>{{ notify ? 'on' : 'off' }}</span></label>
@@ -392,7 +400,7 @@ function reset() {
         </div>
       </section>
 
-      <section class="card stack">
+      <section class="card stack" data-settings="voice">
         <h2 class="card-title">{{ t('voiceInput') }}</h2>
         <p class="muted" style="font-size:12px">{{ t('voiceInputNote') }}</p>
         <label class="switch"><input type="checkbox" v-model="voiceInput" @change="save" /><span>{{ voiceInput ? 'on' : 'off' }}</span></label>
@@ -451,7 +459,7 @@ function reset() {
         <div class="row" style="gap:8px"><span class="muted">{{ t('build') }}</span><code class="mono">{{ build }}</code></div>
       </section>
 
-      <section class="card stack upgrade-card" data-testid="upgrade-card">
+      <section class="card stack upgrade-card" data-testid="upgrade-card" data-settings="upgrade">
         <div class="row" style="justify-content:space-between;gap:8px">
           <h2 class="card-title">{{ t('upgradeTitle') }}</h2>
           <span class="chip" :class="upgrade?.status === 'available' ? 'chip-on' : ''">

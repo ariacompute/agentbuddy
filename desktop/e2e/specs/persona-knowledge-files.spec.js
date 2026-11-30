@@ -4,7 +4,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, click, clickContaining, navigateHash, pageText, remount, step,
+  CSS, click, clickContaining, navigateHash, pageFetch, pageText, remount, step,
   waitForElement, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
@@ -32,6 +32,25 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
       await waitForText(wd, t('hub', 'personaSaved'), info.timeoutMs)
       if (info.backend === 'stub') {
         expect((await requests()).some((r) => r.method === 'PUT' && r.path.startsWith('/api/resources/'))).toBe(true)
+      }
+    })
+  })
+
+  it('saves the knowledge reference with the persona and reads it back (F14.4)', async () => {
+    await step(wd, 'persona-knowledge', async () => {
+      await open('/persona')
+      await clickContaining(wd, t('hub', 'personaEdit'), { tag: 'button' })
+      const field = await waitForElement(wd, CSS, 'input[placeholder="kb://"]')
+      await wd.clear(field)
+      await wd.type(field, 'kb://refund')
+      await clickContaining(wd, t('hub', 'personaSave'), { tag: 'button' })
+      await waitForText(wd, t('hub', 'personaSaved'), info.timeoutMs)
+      if (info.backend === 'stub') {
+        // `PUT /api/resources/{id}` replaces the record, so a persona that comes
+        // back with the reference proves the whole object was sent: the screen
+        // reads it, writes it and hands it to the server in one piece.
+        const stored = await pageFetch(wd, '/api/resources/resource-1')
+        expect(stored.body.persona.knowledge_ref).toBe('kb://refund')
       }
     })
   })

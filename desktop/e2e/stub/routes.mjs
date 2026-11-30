@@ -316,6 +316,27 @@ add('GET', /^\/api\/resources$/, (s, ctx) => {
   const kind = ctx.query.get('kind')
   return json({ resources: kind ? s.fixtures.resources.filter((r) => r.kind === kind) : s.fixtures.resources })
 })
+// Named lookup for one page's referenced ids. Reading one row at a time meant a
+// task list with 25 agents made 25 requests, so the console asks once and the
+// server answers in request order. The real endpoint caps a call at 100 ids and
+// reports the ones it cannot see under `missing`, which is what keeps the
+// console from inventing a name for an id it is not allowed to read.
+add('POST', /^\/api\/resources\/batch$/, (s, ctx) => {
+  const { ids } = jsonBody(ctx)
+  const wanted = Array.isArray(ids) ? ids.slice(0, 100) : []
+  const seen = new Set()
+  const resources = []
+  const missing = []
+  for (const id of wanted) {
+    const key = String(id ?? '')
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const row = find(s.fixtures.resources, key)
+    if (row) resources.push(row)
+    else missing.push(key)
+  }
+  return json({ resources, missing })
+})
 add('POST', /^\/api\/resources$/, (s, ctx) => {
   const body = jsonBody(ctx)
   // agenthub refuses a create that repeats an id; answering 201 here would let
