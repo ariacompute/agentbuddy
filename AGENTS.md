@@ -299,9 +299,12 @@ desktop/
   里依赖 `index.html` / `theme-init.js` 的那几条用例（版本戳、客户端路由回落与**每响应** CSP nonce、
   缺文件 404、`assets/` 长缓存）会走「未构建则跳过」分支——绿，但什么也没证明。
   **Rust 覆盖率只钉行阈值 88%**（`make desktop-coverage` / CI desktop job 的
-  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.59%）：没有 exclude、没有
+  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.60%）：没有 exclude、没有
   `ignore`，失败就是退出码 1。这是 GUI 装配层（tray / app setup / updater / OS 凭据库）无法
   headless 执行下的诚实棘轮，补上来后**只上调不下调**；web / scripts / e2e 三道 v8 门仍是四项 100%。
+  **连接探测的 raw TCP 桩必须先读完请求头再回状态码、再 `shutdown()` 写半边**：带着未读请求
+  直接丢 socket 会让 Linux 发 RST，可能盖掉 401，让探测误报 `ok:false/unexpected`（Ubuntu 22.04
+  实测）；`proxy/shell.rs` 的 `serve_healthz_once` 是范本。
   本机若 `cargo` 报 `untrusted mount point`（`~/.cargo/bin` 的 shim 起不来），直接调
   `%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe`（并把该目录
   加到 `PATH` 以找到 `rustc`）即可完成 `cargo test --no-run` 的编译校验。

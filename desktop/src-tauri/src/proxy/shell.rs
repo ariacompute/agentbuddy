@@ -547,6 +547,35 @@ mod tests {
         (parts.status, json)
     }
 
+    /// A one-shot HTTP stub for `/healthz`. It drains the request headers
+    /// before answering and closes the write half cleanly: dropping a socket
+    /// with unread request bytes makes Linux send RST, which can overtake the
+    /// response and turn a healthy 401 into `ok:false/unexpected` on a busy
+    /// runner (the `proxy::tests` SSE stub drains its request for the same
+    /// reason).
+    fn serve_healthz_once(listener: tokio::net::TcpListener) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::spawn(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                    return;
+                }
+                head.push(byte[0]);
+            }
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            let _ = stream.shutdown().await;
+        });
+    }
+
     #[tokio::test]
     async fn unknown_shell_route_returns_not_found() {
         let state = state().await;
@@ -1160,16 +1189,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_connection_probe_accepts_any_http_answer_from_healthz() {
-        use tokio::io::AsyncWriteExt;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
-        tokio::spawn(async move {
-            if let Ok((mut stream, _)) = listener.accept().await {
-                let _ = stream
-                    .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
-                    .await;
-            }
-        });
+        serve_healthz_once(listener);
         let state = state().await;
         let (status, json) = decode(
             handle(
@@ -1183,7 +1205,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(json["ok"], true);
+        assert_eq!(json["ok"], true, "the probe reported {json}");
         assert_eq!(json["status"], 401, "a gated server still has the right address");
     }
 

@@ -2374,3 +2374,33 @@ Ubuntu 22.04 的 `cargo test` 里 `the_connection_probe_accepts_any_http_answer_
 | `cargo llvm-cov --summary-only --fail-under-lines 88` | 退出码 0，行 **88.59%**（6651 中欠 759） |
 
 `README.md` / `README_cn.md`（连接能力与直连口径）、`requirements.md`（F1.2）、`AGENTS.md`（覆盖率实测值）同步更新。
+
+## M55 — healthz 用例的 TCP 桩不再用 RST 盖掉响应（bug fix，2026-11-30）
+
+M54 上线后 CI（run 46351197358，`d83815a`）仍是同一条断言失败，行号 1186 已对应带
+`.no_proxy()` 的代码，证明残留原因不是宿主代理。`reqwest` 只有在**完整收到 HTTP 响应**
+时才返回 `ok:true`；桩若带着未读的请求字节直接丢 socket，Linux 会发 RST，RST 可能抢在
+401 之前到达客户端，于是 `send()` 报传输错误、`forward::classify` 给出 `unexpected`。
+本机把桩改成「只连接、不回响应就关闭」后，探测结果正是 CI 里的
+`{"ok":false,"reason":"unexpected"}`，与报错逐字一致。
+
+### 1. 修正桩的关闭时序
+
+- `proxy/shell.rs` 测试模块新增 `serve_healthz_once`：先逐字节读到 `\r\n\r\n`（与
+  `proxy/mod.rs` 的 SSE 桩一致），再写 401 + `Content-Length: 0` + `Connection: close`，
+  最后 `shutdown()` 写半边，不再留下未读请求。
+- `the_connection_probe_accepts_any_http_answer_from_healthz` 改用该桩，并在断言里带上
+  真实 JSON，后续若再失败能直接看到 `reason`。生产侧的 `test_connection` 语义不变。
+
+### 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 桩不回响应直接关闭（复现机制） | 探测输出 `{"code":"unexpected","ok":false,"reason":"unexpected"}` |
+| `cd desktop/src-tauri && cargo test` | **286 用例全绿** |
+| 显式设置 `HTTP(S)_PROXY` / `ALL_PROXY` 且清掉 `NO_PROXY` 后 `cargo test` | **286 用例全绿** |
+| `cargo llvm-cov --summary-only --fail-under-lines 88` | 退出码 0，行 **88.60%**（6664 中欠 760） |
+
+本机（WSL2 内核 6.18）没能靠调度把 RST 竞态压出来；修复依据是这个确定的失败签名、
+桩的关闭时序，以及同一 crate 里 SSE 桩「先读请求再回响应」的既有写法。`AGENTS.md`
+补了这条桩约束并同步覆盖率实测值。
