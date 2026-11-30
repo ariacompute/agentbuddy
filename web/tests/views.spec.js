@@ -25,6 +25,7 @@ import {
   uploadFile, fileContentUrl, listFiles,
 } from '../src/lib/api.js'
 import { errorMessage } from '../src/lib/errors.js'
+import { resetFilesLimit } from '../src/lib/files-limit.js'
 
 import WorkspaceView from '../src/views/WorkspaceView.vue'
 import TaskListView from '../src/views/TaskListView.vue'
@@ -46,6 +47,9 @@ import ChannelCard from '../src/components/ChannelCard.vue'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+  // The files ceiling is cached per app run; reset it so one case's maxBytes
+  // cannot decide the next case's upload.
+  resetFilesLimit()
   window.localStorage.clear()
   window.confirm = vi.fn(() => true)
   // Safe empty/read responses so each view's onMounted refresh never throws.
@@ -589,6 +593,22 @@ describe('ThreadView files, browser actions, ideas and persona', () => {
 
     expect(uploadFile).not.toHaveBeenCalled()
     expect(postThreadMessage).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(errorMessage('file_too_large'))
+    wrapper.unmount()
+  })
+
+  // The mount read can fail (files feature off, a dropped request) or still be
+  // in flight when the user picks a file. Measuring against the 0 it leaves
+  // behind would upload a clip the server then refuses, so the pick asks again.
+  it('asks for the ceiling again when the mount read could not name one', async () => {
+    listFiles.mockRejectedValueOnce({ code: 'files_disabled' })
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    listFiles.mockResolvedValueOnce({ files: [], maxBytes: 8 })
+    await pickFile(wrapper, new File(['ninebytes'], 'big.txt'))
+
+    expect(uploadFile).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain(errorMessage('file_too_large'))
     wrapper.unmount()
   })

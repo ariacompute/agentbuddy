@@ -19,6 +19,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { withCopy } from '../src/lib/copy/scheduler-copy.js'
+import { CODE_KEYS } from '../src/lib/errors.js'
 import { shellCopy } from '../src/lib/copy/shell-copy.js'
 import { workspaceCopy } from '../src/lib/copy/workspace-copy.js'
 import { threadCopy } from '../src/lib/copy/thread-copy.js'
@@ -72,6 +73,97 @@ const DYNAMIC = [
   'views/ThreadView.vue::key',
 ]
 
+// What each dynamic site can actually produce, and in which namespace.
+//
+// The list above only proves the call site is deliberate; it never proved the
+// keys behind it exist — `t(map[state])` renders blank for a state nobody
+// declared, exactly like a literal typo. This table closes that: every value is
+// resolved against the English copy of the namespace the site calls `t` from.
+// `lib/errors.js` is derived from `CODE_KEYS` instead of being copied by hand,
+// so a new server code cannot arrive without a sentence.
+const DYNAMIC_KEYS = [
+  {
+    site: 'components/ConnectorCard.vue::runState',
+    ns: 'connector',
+    keys: ['runQueued', 'runParked', 'runFailed'],
+  },
+  {
+    site: 'components/DeliveryList.vue::statusKey(d',
+    ns: 'channel',
+    keys: ['deliveryOk', 'deliveryReceived', 'deliveryPending', 'deliveryFailed'],
+  },
+  {
+    site: 'components/NotificationCenter.vue::titleKey(note.kind',
+    ns: 'workspace',
+    keys: ['notifyResult', 'notifyApproval', 'notifyFailure', 'notifyDigest'],
+  },
+  {
+    site: 'lib/errors.js::key',
+    ns: 'errors',
+    keys: Object.values(CODE_KEYS),
+  },
+  {
+    // `decide()` hands back `notify<Kind>` or, once the burst limit is hit,
+    // `digestTitle`; both end up on a toast title.
+    site: 'lib/workbench-store.js::note.titleKey',
+    ns: 'workspace',
+    keys: ['notifyResult', 'notifyApproval', 'notifyFailure', 'digestTitle'],
+  },
+  {
+    site: 'views/ComputersView.vue::map[layer]',
+    ns: 'hub',
+    keys: [
+      'sbLayerContainer', 'sbLayerUserKernel', 'sbLayerMicrovm', 'sbLayerProcess',
+      'sbLayerPlatform', 'sbLayerRemote', 'sbLayerNone',
+    ],
+  },
+  {
+    site: 'views/ComputersView.vue::map[state]',
+    ns: 'hub',
+    keys: ['sbStateStarting', 'sbStateReady', 'sbStateExpired', 'sbStateTerminated', 'sbStateFailed'],
+  },
+  {
+    site: 'views/PersonaEditor.vue::f.label',
+    ns: 'hub',
+    keys: [
+      'personaDisplayName', 'personaJobTitle', 'personaRole', 'personaMbti',
+      'personaInstruction', 'personaAvatar', 'personaKnowledge',
+    ],
+  },
+  {
+    site: 'views/SchedulesView.vue::DISPOSITION_COPY[d] || \'routerUndecided\'',
+    ns: 'hub',
+    keys: [
+      'routerAccepted', 'routerFiltered', 'routerIgnored', 'routerStopped',
+      'routerUndecided', 'routerQueue',
+    ],
+  },
+  {
+    // `UPGRADE_STATUS` maps the shell's machine codes to sentences; `idle` is
+    // deliberately empty (`t('')` is never called), and unknown codes fall back
+    // to `upgradeFailed`, so that one is listed too.
+    site: 'views/SettingsView.vue::key',
+    ns: 'settings',
+    keys: [
+      'upgradeChecking', 'upgradeUpToDate', 'upgradeAvailable', 'upgradeUnsupported',
+      'upgradeBusy', 'upgradeNotConfigured', 'upgradeFailed',
+    ],
+  },
+  {
+    site: 'views/SettingsView.vue::map[raw]',
+    ns: 'hub',
+    keys: [
+      'sbReasonRootUnusable', 'sbReasonCommandNotAllowed', 'sbReasonServerMissing',
+      'sbReasonDirOutsideRoot', 'sbReasonEnvNotAllowed', 'sbReasonSpawnFailed',
+    ],
+  },
+  {
+    site: 'views/ThreadView.vue::key',
+    ns: 'thread',
+    keys: ['delegateForbidden', 'delegateNotApproved', 'delegateUnavailable', 'delegateFailed'],
+  },
+]
+
 const here = dirname(fileURLToPath(import.meta.url))
 const srcRoot = resolve(here, '../src')
 
@@ -103,8 +195,8 @@ function withoutComments(text) {
     .join('\n')
 }
 
-const DESTRUCTURE = /const\s*\{([^}]*)\}\s*=\s*useCopy\(\s*['"]([a-z]+)['"]\s*\)/g
-const WHOLE_TABLE = /const\s+([A-Za-z0-9_]+)\s*=\s*useCopy\(\s*['"]([a-z]+)['"]\s*\)/g
+const DESTRUCTURE = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*useCopy\(\s*['"]([a-z]+)['"]\s*\)/g
+const WHOLE_TABLE = /(?:const|let|var)\s+([A-Za-z0-9_]+)\s*=\s*useCopy\(\s*['"]([a-z]+)['"]\s*\)/g
 
 /** Every `alias('…')` the file makes, with the namespace the alias came from. */
 function callsIn(rel, text) {
@@ -166,5 +258,40 @@ describe('copy keys used by the source', () => {
 
   it('keeps the non-literal call sites on an explicit list', () => {
     expect(DYNAMIC_FOUND).toEqual([...DYNAMIC].sort())
+  })
+
+  it('declares the keys behind every non-literal call site', () => {
+    // A new `t(map[x])` must bring its key set with it, or the table below has
+    // nothing to resolve and the site stays unguarded.
+    expect(DYNAMIC_KEYS.map((entry) => entry.site).sort()).toEqual([...DYNAMIC].sort())
+  })
+
+  it('resolves every declared dynamic key in the namespace it is read from', () => {
+    const missing = []
+    for (const entry of DYNAMIC_KEYS) {
+      const table = NAMESPACES[entry.ns]
+      expect(table, `${entry.site} uses an unknown namespace "${entry.ns}"`).toBeTruthy()
+      for (const key of entry.keys) {
+        const text = table.en[key]
+        if (typeof text !== 'string' || text.length === 0) {
+          missing.push(`${entry.site}: ${entry.ns}.${key}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
+  })
+
+  it('recognises let / var aliases, not only const', () => {
+    // `let { t } = useCopy('hub')` used to make the scanner skip the whole file
+    // silently: the guard stayed green while that screen went unchecked.
+    const calls = callsIn('sample.vue', [
+      "let { t: tl } = useCopy('hub')",
+      "var { t: tv } = useCopy('ops')",
+      "const whole = useCopy('files')",
+      "tl('a')",
+      "tv('b')",
+      "whole.t('c')",
+    ].join('\n'))
+    expect(calls.map((call) => `${call.ns}.${call.key}`)).toEqual(['hub.a', 'ops.b', 'files.c'])
   })
 })

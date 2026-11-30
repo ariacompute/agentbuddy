@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Download, FileText, RefreshCw, Trash2, UploadCloud } from 'lucide-vue-next'
 import { useCopy } from '../lib/use-copy.js'
 import { deleteFile, fileContentUrl, listFiles, uploadFile } from '../lib/api.js'
+import { rememberFilesLimit } from '../lib/files-limit.js'
 import { errorMessage } from '../lib/errors.js'
 
 // The files screen: upload, list, download, delete. The bytes never pass through
@@ -44,6 +45,9 @@ async function load() {
     const data = await listFiles()
     files.value = Array.isArray(data?.files) ? data.files : []
     maxBytes.value = Number(data?.maxBytes) || 0
+    // This screen already holds the listing, so it is the natural place to fill
+    // the ceiling the conversation screen reuses instead of asking again.
+    rememberFilesLimit(maxBytes.value)
     featureOff.value = false
   } catch (e) {
     if (e.code === 'files_disabled') {

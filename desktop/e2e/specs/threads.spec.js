@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, click, clickContaining, confirmDialog, cancelDialog, navigateHash,
-  pageText, rootState, step, waitForElement, waitForText, waitFor, tryFind, type,
+  pageText, rootState, step, waitForElement, waitForSelectorText, waitForText, waitFor,
+  tryFind, type,
 } from '../driver/helpers.mjs'
 import { t } from '../driver/selectors.mjs'
 
@@ -90,9 +91,10 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
   it.skipIf(!fixtures)('renders a browser-origin turn as an action card, not as JSON', async () => {
     await step(wd, 'thread-browser-action', async () => {
       await openDetail()
-      const card = await waitForElement(wd, CSS, '.browser-action', info.timeoutMs)
-      const text = await wd.text(card)
-      expect(text).toContain('click')
+      // Wait for the card to *say* something, not just to exist: WebDriver's
+      // element-text endpoint answers '' until WebKit settles the first frame,
+      // even though the element is laid out and innerText already has the text.
+      const text = await waitForSelectorText(wd, CSS, '.browser-action', 'click', info.timeoutMs)
       expect(text).toContain('https://example.invalid/orders')
       expect(await pageText(wd)).not.toContain('{"action"')
     })
@@ -118,8 +120,13 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
       const link = await waitForElement(wd, CSS, '.msg-body a[download]', info.timeoutMs)
       expect(await wd.attribute(link, 'href')).toContain('/api/files/')
       // The marker lives in the stored body, so the link is still there after a
-      // reload (that is the whole point of persisting it).
+      // reload (that is the whole point of persisting it). Reload tears the app
+      // down and boots it again, so wait for the route and the composer before
+      // looking for the link: the next case's beforeEach navigates immediately,
+      // and a half-booted document would swallow that navigation.
       await wd.execute('window.location.reload()')
+      await waitFor(async () => (await rootState(wd)).hash === '#/threads/thread-1', 'route after reload', info.timeoutMs)
+      await waitForElement(wd, CSS, '.composer', info.timeoutMs)
       await waitForElement(wd, CSS, '.msg-body a[download]', info.timeoutMs)
     })
   })

@@ -6,13 +6,12 @@
 // Vitest's in-process `provide`: globalSetup and the specs live in different
 // processes, and the specs only need serializable URLs/ids to re-attach.
 import fs from 'node:fs'
-import net from 'node:net'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { preflight, readE2eConfig, requireDesktopOrThrow, which } from './config.mjs'
 import {
-  freePort, killAppByRecord, makeConfigDir, removeDir, spawnProcess, stopAllProcesses,
-  stopProcess, waitFor, waitForHttp, writeJson,
+  freePort, killAppByRecord, makeConfigDir, portIsFree, releasePort, removeDir, spawnProcess,
+  stopAllProcesses, stopProcess, waitFor, waitForHttp, writeJson,
 } from './lifecycle.mjs'
 import { appendEvent, writeRequestLog, writeRunSummary } from './report.mjs'
 import { startStub } from '../stub/server.mjs'
@@ -39,15 +38,6 @@ function killStaleDrivers(appName) {
       })
     } catch { /* best effort: pkill/taskkill may be absent or match nothing */ }
   }
-}
-
-/** Resolves true when `port` can be bound on loopback right now. */
-function portIsFree(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer()
-    server.once('error', () => resolve(false))
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
-  })
 }
 
 let cfg = null
@@ -102,10 +92,28 @@ function baseInfo(serverUrl, check, skipped, reason) {
 async function cleanup(status, extra = {}) {
   if (cleaned) return
   cleaned = true
+  const ownedDriver = Boolean(driver) && !process.env.E2E_DRIVER_URL
   try { if (wd) await wd.delete() } catch { /* session already gone */ }
   if (cfg?.configDir) killAppByRecord(cfg.configDir)
   if (driver) await stopProcess(driver)
   await stopAllProcesses()
+  // Killing the group is how Xvfb / tauri-driver / WebKitWebDriver go away; ask
+  // the port itself rather than trusting the kill, because one leftover native
+  // driver makes every later case wait out its timeout on 4445.
+  let portReleased = null
+  if (ownedDriver) {
+    portReleased = await releasePort(NATIVE_DRIVER_PORT, {
+      timeoutMs: 5_000,
+      reap: () => killStaleDrivers(path.basename(cfg.appBinary)),
+    })
+    appendEvent({ event: 'teardown-port', port: NATIVE_DRIVER_PORT, free: portReleased })
+    if (!portReleased) {
+      console.warn(
+        `agentbuddy e2e: port ${NATIVE_DRIVER_PORT} is still bound after teardown; ` +
+        'the next run will spend its setup waiting on it. See desktop/e2e/README.md.',
+      )
+    }
+  }
   try { if (stub) await stub.close() } catch { /* already closed */ }
   try {
     if (stub) writeRequestLog(stub.state.requests)
@@ -117,6 +125,7 @@ async function cleanup(status, extra = {}) {
     serverUrl: sessionInfo?.serverUrl,
     proxyOrigin: sessionInfo?.proxyOrigin,
     checks: sessionInfo?.checks,
+    nativeDriverPortReleased: portReleased,
     ...extra,
   })
   if (ownsConfigDir && cfg?.configDir) removeDir(cfg.configDir)

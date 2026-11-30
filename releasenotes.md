@@ -351,17 +351,33 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **40 spec files, 1102 cases**, all offline.
+  handler). **41 spec files, 1115 cases**, all offline.
 - **Every literal copy key is checked against its own namespace**:
   `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
   declares, and asserts every literal `t('key')` resolves to a non-empty English
-  string in that table (539 call sites today). The twelve non-literal sites
-  (`t(key)`, `t(map[x])`) are an exact allow-list, so a new indirection has to be
-  declared on purpose. This is the guard the three blank approval buttons would
-  have tripped.
+  string in that table (539 call sites today). `const`, `let` and `var` are all
+  recognised, so a `let { t } = useCopy(...)` can no longer make the scanner skip
+  a whole file. The twelve non-literal sites (`t(key)`, `t(map[x])`) are an exact
+  allow-list, and each one declares the keys it can produce: they are resolved
+  against the same tables (`lib/errors.js` is derived from `CODE_KEYS`, not copied
+  by hand), so a missing sentence behind a map is caught too. This is the guard
+  the three blank approval buttons would have tripped.
+- **Reconnects no longer leak streams**: `subscribeThreadEvents` / `subscribeTaskEvents`
+  close the `EventSource` whose error they are handling (and the previous one before
+  every explicit reconnect). A browser retries a dropped network connection by
+  itself, so retrying on top of that used to leave the old instance alive: each drop
+  added one more connection that never stopped reconnecting and made the server
+  replay the thread's whole history again. The regression test pins the count —
+  after three drops exactly one source is open, and `close()` shuts all of them.
+- **The attachment ceiling is read once per run**: `/files` already holds the
+  listing, so it records `maxBytes` in `lib/files-limit.js`; the conversation screen
+  reuses it instead of pulling the whole listing again for a scalar. 0 and a failed
+  read are never cached, and the picker asks once more when no ceiling is known yet,
+  so choosing a file before the mount read landed can no longer upload a clip the
+  server will reject.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (13754 statements, 2561 branches, 546 functions,
-  13754 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (13820 statements, 2581 branches, 551 functions,
+  13820 lines). No defensive arm is left untested and no file is excluded from the
   report.
 - **Assertions wait for effects, not for a tick.** One `flushPromises` after a
   click is a race the moment the machine is busy: the click's promise chain can
@@ -371,11 +387,11 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **25 spec files, 490 cases** over the icon encoder, the version
+  of trusting them: **25 spec files, 498 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included) and the
   entry-point helper — **100%** of statements, lines, branches and functions
-  (3517 / 3517 / 1292 / 255), again with no exclusion. It needs no Rust toolchain, so
+  (3580 / 3580 / 1312 / 258), again with no exclusion. It needs no Rust toolchain, so
   CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
   `src-tauri/icons` holds exactly five entries: `tauri icon` leaves android/,
@@ -433,3 +449,18 @@ The node lives in the Rust process. The web view only reads its state through
   from the nested `avatar_ref`, and a saved `knowledge_ref` is read back from the
   resource. `POST /api/resources/batch` joined the stub with its own probe, so the
   task list's name lookup is contract-tested instead of always falling back.
+  Three more races of the same family — an element-text read that WebKit answers
+  with `''` until it settles the first frame, a `location.reload()` followed by the
+  next case's navigation into a half-booted document, and an `open()` satisfied by
+  the sidebar's own `section.card` while the knowledge list was still loading —
+  now wait for the element's text, the route plus composer after the reload, and
+  `article.card` respectively.
+- **The harness takes its processes down by process group.** `xvfb-run` wraps
+  `tauri-driver`, which spawns the app and `WebKitWebDriver`; killing only the
+  `xvfb-run` script left `Xvfb` and the native driver behind, and a leaked
+  `WebKitWebDriver` holds the hardcoded port 4445, which made every later
+  orchestrator case wait out its timeout. Children are now spawned `detached` on
+  POSIX, the whole group gets `SIGTERM` and then `SIGKILL`, and teardown asks the
+  port whether it is free (reaping once more by image name if not), recording
+  `nativeDriverPortReleased` in `run.json`. The E2E document's case count is back
+  in step with the suite: 16 specs / 139 cases.

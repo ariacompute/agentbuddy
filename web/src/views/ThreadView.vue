@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources, listFiles, uploadFile, fileContentUrl } from '../lib/api.js'
+import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources, uploadFile, fileContentUrl } from '../lib/api.js'
+import { filesLimit } from '../lib/files-limit.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useCopy } from '../lib/use-copy.js'
@@ -63,21 +64,16 @@ const ideas = computed(() => messages.value.filter(
 // clip is in flight, exactly like the shared-files screen.
 const attachInput = ref(null)
 const uploading = ref(false)
-// F19.4: the ceiling is the server's `maxBytes`, read from the same listing the
-// shared-files screen uses, so a clip that is too large is refused here instead
-// of being uploaded and rejected on the last byte. 0 means "no limit known"
-// (the files feature is off or the read failed) and falls through to the server.
+// F19.4: the ceiling is the server's `maxBytes`, read once per app run through
+// the same cache the shared-files screen fills, so a clip that is too large is
+// refused here instead of being uploaded and rejected on the last byte. 0 means
+// "no limit known" (the files feature is off or the read failed) and falls
+// through to the server. `onAttachPicked` asks again before it compares: a pick
+// that lands before the mount read finished must not be measured against 0.
 const maxBytes = ref(0)
 
 async function loadFileLimit() {
-  try {
-    const data = await listFiles()
-    maxBytes.value = Number(data?.maxBytes) || 0
-  } catch {
-    // `files_disabled` and an unreachable server are both legitimately "no
-    // local limit"; the upload itself still reports the server's answer.
-    maxBytes.value = 0
-  }
+  maxBytes.value = await filesLimit()
 }
 
 // The conversation's live status: sending the POST first, then why nothing came
@@ -565,7 +561,10 @@ async function onAttachPicked(event) {
   if (event.target) event.target.value = ''
   if (!file) return
   // Same pre-flight as `/files` (`FilesView.send`): the whole point of the
-  // limit is not to ship the bytes first and be told no.
+  // limit is not to ship the bytes first and be told no. Ask again when the
+  // mount-time read has not landed yet — a pick during that window used to see
+  // 0 and upload a file the server would then refuse.
+  if (maxBytes.value <= 0) await loadFileLimit()
   if (maxBytes.value > 0 && file.size > maxBytes.value) {
     error.value = errorMessage('file_too_large')
     return

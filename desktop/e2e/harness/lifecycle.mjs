@@ -40,11 +40,51 @@ export function freePort() {
   })
 }
 
-/** Spawns a child, keeping stdout/stderr tail for a failed run's report. */
+/** Resolves true when `port` can be bound on loopback right now. */
+export function portIsFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.once('error', () => resolve(false))
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
+  })
+}
+
+/**
+ * Waits for `port` to be bindable, giving `reap` one chance to clean up.
+ *
+ * tauri-driver's native WebDriver uses a hardcoded 4445 that `--port` cannot
+ * move, so a leftover process there makes every later case wait out its timeout.
+ * Teardown asks this question explicitly instead of trusting the kill: a false
+ * answer is reported, not thrown, so it cannot mask the journeys' real result.
+ */
+export async function releasePort(port, { timeoutMs = 5_000, reap = null } = {}) {
+  if (await portIsFree(port)) return true
+  if (reap) {
+    try { reap() } catch { /* best effort: the wait below is the real answer */ }
+  }
+  try {
+    await waitFor(() => portIsFree(port), `port ${port} to be released`, timeoutMs)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Spawns a child, keeping stdout/stderr tail for a failed run's report.
+ *
+ * Children are their own process group on POSIX (`detached`), because the
+ * desktop run starts a tree — `xvfb-run` → `tauri-driver` → the app plus the
+ * native WebDriver — and only a group signal reaches the whole tree. Without it
+ * `stopProcess` could only kill the `xvfb-run` script, leaving `Xvfb` and
+ * `WebKitWebDriver` behind; a leaked `WebKitWebDriver` keeps port 4445 bound and
+ * makes every later orchestrator case time out.
+ */
 export function spawnProcess(command, args = [], options = {}) {
   const child = spawn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
+    detached: process.platform !== 'win32',
     ...options,
   })
   const handle = {
@@ -76,6 +116,19 @@ export function spawnProcess(command, args = [], options = {}) {
   return handle
 }
 
+/** Sends `signal` to the child's process group; false when it is not a leader. */
+function signalGroup(pid, signal) {
+  // `process.kill(-0)` would hit the caller's own group, so a falsy pid is a
+  // "no group" answer rather than something to try.
+  if (!pid) return false
+  try {
+    process.kill(-pid, signal)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Kills one child (and, on POSIX, its process group). */
 export async function stopProcess(handle, { signal = 'SIGTERM', graceMs = 2000 } = {}) {
   if (!handle || handle.exited) return
@@ -84,7 +137,7 @@ export async function stopProcess(handle, { signal = 'SIGTERM', graceMs = 2000 }
     if (process.platform === 'win32') {
       spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
     } else if (child.pid) {
-      try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
+      if (!signalGroup(child.pid, signal)) child.kill(signal)
     } else {
       child.kill(signal)
     }
@@ -92,7 +145,9 @@ export async function stopProcess(handle, { signal = 'SIGTERM', graceMs = 2000 }
   try {
     await waitFor(() => handle.exited, `${handle.command} to exit`, graceMs)
   } catch {
-    try { child.kill('SIGKILL') } catch { /* already gone */ }
+    if (!signalGroup(child.pid, 'SIGKILL')) {
+      try { child.kill('SIGKILL') } catch { /* already gone */ }
+    }
   }
   alive.delete(handle)
 }

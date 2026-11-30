@@ -532,6 +532,31 @@ describe('api endpoint helpers', () => {
     }
   })
 
+  // An EventSource retries a dropped network connection on its own. Retrying on
+  // top of that without closing the old instance leaves it reconnecting forever,
+  // and every reconnect replays the thread's whole history: the connection count
+  // grows with each drop. The rate of retries is right; the leak was that the
+  // instance reporting the error stayed open.
+  it('subscribeThreadEvents closes the dropped source, so a reconnect cannot leak', () => {
+    vi.useFakeTimers()
+    try {
+      const handle = subscribeThreadEvents('t1', {})
+      for (let i = 0; i < 3; i++) {
+        const previous = FakeEventSource.last
+        previous.onerror(new Error('stream dropped'))
+        expect(previous.closed, 'the errored source must stop retrying itself').toBe(true)
+        vi.advanceTimersByTime(1000)
+        const live = FakeEventSource.all.filter((source) => !source.closed)
+        expect(live).toHaveLength(1)
+        expect(live[0]).toBe(FakeEventSource.last)
+      }
+      handle.close()
+      expect(FakeEventSource.all.every((source) => source.closed)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('subscribeThreadEvents keeps a non-JSON frame and an unnumbered one', () => {
     const message = vi.fn()
     const agent = vi.fn()
@@ -660,6 +685,36 @@ describe('api endpoint helpers', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('subscribeTaskEvents closes the dropped source, so a reconnect cannot leak', () => {
+    vi.useFakeTimers()
+    try {
+      const handle = subscribeTaskEvents('t1', 0, {})
+      for (let i = 0; i < 3; i++) {
+        const previous = FakeEventSource.last
+        previous.onerror(new Error('stream dropped'))
+        expect(previous.closed, 'the errored source must stop retrying itself').toBe(true)
+        vi.advanceTimersByTime(1000)
+        const live = FakeEventSource.all.filter((source) => !source.closed)
+        expect(live).toHaveLength(1)
+        expect(live[0]).toBe(FakeEventSource.last)
+      }
+      handle.close()
+      expect(FakeEventSource.all.every((source) => source.closed)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('survives a source whose close throws while it is being dropped', () => {
+    const thread = subscribeThreadEvents('t1', {})
+    FakeEventSource.last.close = () => { throw new Error('already closed') }
+    expect(() => thread.close()).not.toThrow()
+
+    const task = subscribeTaskEvents('t1', 0, {})
+    FakeEventSource.last.close = () => { throw new Error('already closed') }
+    expect(() => task.close()).not.toThrow()
   })
 
   it('subscribeTaskEvents keeps a non-JSON frame and a non-numeric seq without throwing', () => {

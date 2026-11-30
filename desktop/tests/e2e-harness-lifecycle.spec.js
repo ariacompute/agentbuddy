@@ -8,8 +8,8 @@ import path from 'node:path'
 import http from 'node:http'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  freePort, instanceHandshake, killAppByRecord, makeConfigDir, readInstanceRecord, readJson,
-  removeDir, spawnProcess, stopAllProcesses, stopProcess, waitFor, waitForHttp, writeJson,
+  freePort, instanceHandshake, killAppByRecord, makeConfigDir, portIsFree, readInstanceRecord, readJson,
+  releasePort, removeDir, spawnProcess, stopAllProcesses, stopProcess, waitFor, waitForHttp, writeJson,
 } from '../e2e/harness/lifecycle.mjs'
 
 const tmpDirs = []
@@ -55,6 +55,53 @@ describe('ports', () => {
     await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
     await new Promise((resolve) => server.close(resolve))
     expect(port).toBeGreaterThan(0)
+  })
+
+  it('answers portIsFree for a bound and an unbound port', async () => {
+    const port = await freePort()
+    const server = net.createServer()
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
+    expect(await portIsFree(port)).toBe(false)
+    await new Promise((resolve) => server.close(resolve))
+    expect(await portIsFree(port)).toBe(true)
+  })
+
+  it('does not reap a port that is already free', async () => {
+    const port = await freePort()
+    const reap = vi.fn()
+    expect(await releasePort(port, { reap })).toBe(true)
+    expect(reap).not.toHaveBeenCalled()
+  })
+
+  it('reaps the leftover once and waits for the port to come back', async () => {
+    const port = await freePort()
+    const server = net.createServer()
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
+    const released = await releasePort(port, {
+      timeoutMs: 2000,
+      reap: () => { server.close() },
+    })
+    expect(released).toBe(true)
+  })
+
+  it('gives up when nothing can free the port, even if the reap throws', async () => {
+    const port = await freePort()
+    const server = net.createServer()
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
+    const released = await releasePort(port, {
+      timeoutMs: 60,
+      reap: () => { throw new Error('pkill is missing') },
+    })
+    expect(released).toBe(false)
+    await new Promise((resolve) => server.close(resolve))
+  })
+
+  it('gives up on a bound port when there is nothing to reap', async () => {
+    const port = await freePort()
+    const server = net.createServer()
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
+    expect(await releasePort(port, { timeoutMs: 60 })).toBe(false)
+    await new Promise((resolve) => server.close(resolve))
   })
 })
 

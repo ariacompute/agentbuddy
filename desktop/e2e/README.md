@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 131 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 139 cases.
 
 ## Architecture
 
@@ -150,7 +150,7 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 131 cases)
+## Case matrix (16 specs / 139 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
@@ -314,10 +314,17 @@ leaked `tauri-driver` / native WebDriver / app processes, then binds a **free po
 WebDriver endpoint instead of assuming `4444` is free. Note the native WebDriver uses a
 **hardcoded `4445`** that `--port` cannot move, so the harness also waits for that port to be
 free and fails fast with a clear message if a foreign process still owns it (rather than
-hanging until the 120s startup timeout). Set `E2E_DRIVER_URL` to manage the driver externally
-— cleanup is skipped in that case. If a run is interrupted, you can also clean up manually:
-`pkill -9 -f tauri-driver; pkill -9 -f WebKitWebDriver; pkill -9 -f AgentBuddy`. If
-`tauri-driver` still fails to bind, its own stderr is echoed (and written to
+hanging until the 120s startup timeout).
+
+Cleanup is by process group: every child is spawned `detached` on POSIX, so stopping
+`xvfb-run` also takes down the `Xvfb` it started, the `tauri-driver` it wraps and the
+`WebKitWebDriver` below them. Teardown then **asks 4445 whether it is free** instead of
+assuming the kill worked; if it is still bound, the harness reaps by image name once more,
+records `nativeDriverPortReleased: false` in `run.json` and warns. Set `E2E_DRIVER_URL` to
+manage the driver externally — cleanup and that port check are skipped in that case. If a run
+is interrupted, you can also clean up manually:
+`pkill -9 -f tauri-driver; pkill -9 -f WebKitWebDriver; pkill -9 -f "Xvfb :"; pkill -9 -f AgentBuddy`.
+If `tauri-driver` still fails to bind, its own stderr is echoed (and written to
 `artifacts/run.json`) so the real cause shows instead of a bare 120s timeout.
 
 ## Artifacts

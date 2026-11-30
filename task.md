@@ -2547,3 +2547,53 @@ v2 报告（评估对象 `58c2416`）的 6 条优先建议逐条落地。其中�
 | `make e2e`（Linux 权威路径，连续 3 次） | 每次 **16 spec / 139 用例全绿**（`run.json` 记 `platform: linux`，未出现 `authoritative platform` 失败项） |
 
 对比：v2 报告记录完整 E2E 七次运行六次红、131 条用例；本轮 139 条用例连续三次全绿。
+
+## M59 — 完整度评估 v3「8. 建议」1/2/3/4/6/9（2026-11-30）
+
+v3 报告（评估对象 `5ef78ad`）的 §8 共 9 条建议，本轮做 1/2/3/4/6/9：第 5 条（Windows 清场执行证据）
+与第 8 条（CI 连跑三次）不在范围内；**第 7 条（formatter 门禁）按用户要求取消**，不引入 Prettier。
+报告里两条 P3 版式问题（`SettingsView.vue` / `threads.spec.js` 的合并行）因此保持原样。
+
+### 1. 改动
+
+- **P1-1 SSE 重连泄漏**：`subscribeThreadEvents` / `subscribeTaskEvents` 各加 `dropSource()`：
+  `connect()` 开头与 `onerror` 第一句都关掉上一条 `EventSource`，`close()` 也走它。浏览器对网络级
+  断连会自动重连，此前显式重连叠加自动重连 → 每掉线一次多一条永不停歇的连接，服务端按连接数
+  重放整份历史。`web/tests/api.spec.js` 新增两条：连续三次掉线后只有一条 source 开着、`close()`
+  后全部关闭；另有一条「`close()` 抛错也不影响」覆盖防御分支。
+- **P2-1/P2-2/P2-4 三条 E2E 竞态**：`thread-browser-action` 改 `waitForSelectorText(…, 'click')`
+  （WebDriver 的元素文本首帧返回空串）；`thread-attach` 的 `location.reload()` 之后先等
+  `#/threads/thread-1` 与 `.composer` 再找下载链接；`knowledge-filter` 计数前等 `article.card`
+  （`open()` 的 `.card` 会被侧栏 `section.card` 与 loading 态 `.empty` 提前满足）。
+- **P2-3 harness 进程泄漏**：`spawnProcess` 在 POSIX 默认 `detached`（子进程自成组长）；
+  `stopProcess` 先打 `-pid`、失败再退化到直接子进程，宽限期后的 `SIGKILL` 同样打整组；
+  `lifecycle.mjs` 新增并导出 `portIsFree` / `releasePort`，`orchestrator.mjs` 删掉本地实现，
+  teardown 在 `stopAllProcesses()` 之后用 `releasePort(4445, { reap: killStaleDrivers })` 自检，
+  结果写 `events.jsonl`（`teardown-port`）与 `run.json`（`nativeDriverPortReleased`），仍被占用只告警。
+  `E2E_DRIVER_URL` 存在（driver 由外部管理）时不检查。
+- **P2-5 文档漂移**：`desktop/e2e/README.md` 两处 `131` → `139`，并把清场段落改成「组杀 + 端口自检」。
+- **P3-2 copy-keys 守卫**：别名正则接受 `const` / `let` / `var`（`let { t } = useCopy(...)` 不再让整份
+  文件被静默跳过）；新增 `DYNAMIC_KEYS` 表，12 个非字面量站点逐一声明它能产出的键并到所属命名空间
+  解析，`lib/errors.js` 的键由 `CODE_KEYS` 的取值派生；再加一条「表与站点一一对应」与一条正则自测。
+- **P3-3/P3-4 附件上限**：新增 `web/src/lib/files-limit.js`（正数缓存 + 单飞 + `resetFilesLimit`，
+  0 与失败永不缓存）；`FilesView.load()` 读到列表后回填，`ThreadView` 改由 `filesLimit()` 取上限，
+  并在 `onAttachPicked()` 里 `maxBytes <= 0` 时再确认一次——选附件早于挂载读取不再按 0 放行。
+  新 `web/tests/files-limit.spec.js` 覆盖缓存命中、单飞、失败不缓存、无上限字段与 reset；
+  `views.spec.js` 补「挂载读取失败后选文件仍被本地拦下」，两个 spec 的 `beforeEach` 加 `resetFilesLimit()`。
+- 文档：`AGENTS.md`（用例/覆盖率基线、SSE 先关旧 source、文件上限缓存、harness 组杀与 4445 自检、
+  文案键守卫覆盖 `let/var` 与动态键）、`requirements.md`（F5.8 / F19.4）、`releasenotes(.md/_cn.md)`。
+
+### 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **41 spec / 1115 用例全绿** |
+| `cd web && bun run test:coverage` | 四项 **100%**（13820 语句、2581 分支、551 函数、13820 行） |
+| `cd web && bun run build` | 通过（产出 `dist/`） |
+| `cd desktop && bun run test` | **25 spec / 498 用例全绿** |
+| `cd desktop && bun run test:coverage` | 四项 **100%**（3580 语句、1312 分支、258 函数、3580 行） |
+| `E2E_CONTRACT_ONLY=1 bun run test:e2e` | 16 条契约全绿（139 条中其余 123 条按设计跳过） |
+| `E2E_REQUIRE_DESKTOP=1 bun run test:e2e`（Linux，连续 2 次） | 两次 **16 spec / 139 用例全绿**；每轮结束 `pgrep` 无 `WebKitWebDriver` / `tauri-driver` / 应用残留，4445 可绑定，`run.json` 记 `nativeDriverPortReleased: true` |
+
+注：Rust 侧本轮未改动；为跑完整 E2E 执行了 `cargo build --features e2e-isolation`（17.5s，增量）。
+本机残留的那个 `Xvfb :100` 起始于 11:37（本轮之前的外部运行），不是本轮 harness 留下的。

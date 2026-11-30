@@ -70,7 +70,13 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
   it('lists knowledge chunks and filters them by agent', async () => {
     await step(wd, 'knowledge-filter', async () => {
       await open('/knowledge')
-      if (info.backend === 'stub') expect((await wd.findAll(CSS, 'article.card')).length).toBe(2)
+      if (info.backend === 'stub') {
+        // `open()` waits for `.card, .empty`, which the sidebar's own
+        // `section.card` (and the loading state's `.empty`) satisfies at once;
+        // the chunks are `article.card`. Count only after the list arrived.
+        await waitForElement(wd, CSS, 'article.card', info.timeoutMs)
+        expect((await wd.findAll(CSS, 'article.card')).length).toBe(2)
+      }
       const filter = await waitForElement(wd, CSS, 'input[placeholder]')
       await wd.clear(filter)
       await wd.type(filter, 'agent-1')

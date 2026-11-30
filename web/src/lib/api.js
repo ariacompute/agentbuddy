@@ -237,6 +237,16 @@ export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
   let closed = false
   let retries = 0
 
+  // An EventSource retries a dropped network connection by itself (readyState
+  // goes back to CONNECTING), so an explicit reconnect on top of it would leave
+  // the previous instance alive: every drop would add one more connection that
+  // keeps reconnecting and makes the server replay the whole history again.
+  // Closing first stops the built-in retry and leaves exactly one live stream.
+  const dropSource = () => {
+    if (!source) return
+    try { source.close() } catch { /* already closed */ }
+  }
+
   const accept = (ev, fn) => {
     if (!fn) return
     let data
@@ -247,12 +257,15 @@ export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
   }
 
   function connect() {
+    dropSource()
     const qs = seq ? `?since=${encodeURIComponent(seq)}` : ''
     source = new EventSource(`/api/threads/${id}/events${qs}`)
     source.onmessage = (ev) => accept(ev, handlers.message)
     source.addEventListener('thread.agent', (ev) => accept(ev, handlers.agent))
     source.addEventListener('thread.message', (ev) => accept(ev, handlers.message))
     source.onerror = (err) => {
+      // Stop the browser's own retry before scheduling ours.
+      dropSource()
       if (handlers.error) handlers.error(err)
       if (closed || retries >= 3) return
       retries += 1
@@ -266,7 +279,7 @@ export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
     close: () => {
       closed = true
       clearTimeout(timer)
-      source.close()
+      dropSource()
     },
     get seq() { return seq },
   }
@@ -299,6 +312,13 @@ export function subscribeTaskEvents(id, since, handlers = {}) {
   let closed = false
   let retries = 0
 
+  // Same rule as the thread stream: close the instance whose error we are
+  // handling, or the browser's automatic retry keeps it alive alongside ours.
+  const dropSource = () => {
+    if (!source) return
+    try { source.close() } catch { /* already closed */ }
+  }
+
   const accept = (ev, fn) => {
     if (!fn) return
     let data
@@ -309,6 +329,7 @@ export function subscribeTaskEvents(id, since, handlers = {}) {
   }
 
   function connect() {
+    dropSource()
     const qs = seq ? `?since=${encodeURIComponent(seq)}` : ''
     source = new EventSource(`/api/tasks/${id}/events${qs}`)
     const handlersFor = {
@@ -323,6 +344,7 @@ export function subscribeTaskEvents(id, since, handlers = {}) {
       source.addEventListener(kind, (ev) => accept(ev, fn))
     }
     source.onerror = (err) => {
+      dropSource()
       if (handlers.error) handlers.error(err)
       if (closed || retries >= 3) return
       retries += 1
@@ -336,7 +358,7 @@ export function subscribeTaskEvents(id, since, handlers = {}) {
     close: () => {
       closed = true
       clearTimeout(timer)
-      source.close()
+      dropSource()
     },
     get seq() { return seq },
   }

@@ -13,6 +13,7 @@ import { setLang } from '../src/lib/use-copy.js'
 vi.mock('../src/lib/api.js')
 
 import { deleteFile, fileContentUrl, listFiles, uploadFile } from '../src/lib/api.js'
+import { resetFilesLimit } from '../src/lib/files-limit.js'
 import { errorMessage } from '../src/lib/errors.js'
 import FilesView from '../src/views/FilesView.vue'
 
@@ -28,6 +29,8 @@ const ROW = {
 
 beforeEach(() => {
   setLang('en')
+  // The ceiling is cached per app run; a case that set it must not leak into the next.
+  resetFilesLimit()
   listFiles.mockResolvedValue({ files: [ROW], maxBytes: 1024 * 1024, backend: 'local' })
   uploadFile.mockResolvedValue(ROW)
   deleteFile.mockResolvedValue(null)

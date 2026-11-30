@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   requireDesktopOrThrow: vi.fn(),
   which: vi.fn(() => null),
   freePort: vi.fn(async () => 5555),
+  portIsFree: vi.fn(async () => true),
+  releasePort: vi.fn(async () => true),
   killAppByRecord: vi.fn(),
   makeConfigDir: vi.fn(),
   removeDir: vi.fn(),
@@ -37,6 +39,8 @@ vi.mock('../e2e/harness/config.mjs', () => ({
 }))
 vi.mock('../e2e/harness/lifecycle.mjs', () => ({
   freePort: mocks.freePort,
+  portIsFree: mocks.portIsFree,
+  releasePort: mocks.releasePort,
   killAppByRecord: mocks.killAppByRecord,
   makeConfigDir: mocks.makeConfigDir,
   removeDir: mocks.removeDir,
@@ -107,6 +111,8 @@ beforeEach(() => {
   delete process.env.AGENTBUDDY_E2E_CONFIG_DIR
   mocks.which.mockReturnValue(null)
   mocks.freePort.mockResolvedValue(5555)
+  mocks.portIsFree.mockResolvedValue(true)
+  mocks.releasePort.mockResolvedValue(true)
   mocks.readE2eConfig.mockReturnValue(baseCfg())
   mocks.preflight.mockResolvedValue({ ok: true, checks: [], reason: '' })
   mocks.waitFor.mockImplementation((predicate, label, timeout) => actualLifecycle.waitFor(predicate, label, timeout))
@@ -349,8 +355,12 @@ describe('teardown', () => {
     expect(wd.wd.delete).toHaveBeenCalled()
     expect(mocks.stopProcess).toHaveBeenCalled()
     expect(mocks.stopAllProcesses).toHaveBeenCalled()
+    // The kill is followed by a question, not an assumption: 4445 is the one
+    // port a leftover driver poisons for every later run.
+    expect(mocks.releasePort).toHaveBeenCalledWith(4445, expect.objectContaining({ timeoutMs: 5000 }))
     expect(mocks.writeRequestLog).toHaveBeenCalledWith([{ method: 'GET', path: '/healthz' }])
     expect(mocks.writeRunSummary).toHaveBeenCalledWith(expect.objectContaining({ status: 'finished' }))
+    expect(mocks.writeRunSummary).toHaveBeenCalledWith(expect.objectContaining({ nativeDriverPortReleased: true }))
     expect(mocks.removeDir).toHaveBeenCalledWith(configDir)
   })
 
@@ -361,6 +371,37 @@ describe('teardown', () => {
     await mod.setup()
     await mod.teardown()
     expect(mocks.writeRunSummary).toHaveBeenCalledWith(expect.objectContaining({ status: 'skipped-desktop' }))
+  })
+
+  it('reaps a driver that outlived the kill, then asks the port again', async () => {
+    const mod = await orchestrator()
+    await mod.setup()
+    await mod.teardown()
+
+    const { reap } = mocks.releasePort.mock.calls[0][1]
+    reap()
+    expect(mocks.spawnSync).toHaveBeenCalledWith('pkill', ['-9', '-f', 'AgentBuddy'], expect.anything())
+  })
+
+  it('leaves an externally managed driver to its owner', async () => {
+    process.env.E2E_DRIVER_URL = 'http://127.0.0.1:4444'
+    const mod = await orchestrator()
+    await mod.setup()
+    await mod.teardown()
+    expect(mocks.releasePort).not.toHaveBeenCalled()
+    expect(mocks.writeRunSummary).toHaveBeenCalledWith(expect.objectContaining({ nativeDriverPortReleased: null }))
+  })
+
+  it('reports a port that is still bound instead of failing the run', async () => {
+    mocks.releasePort.mockResolvedValue(false)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const mod = await orchestrator()
+    await mod.setup()
+    await mod.teardown()
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('4445 is still bound after teardown'))
+    expect(mocks.writeRunSummary).toHaveBeenCalledWith(expect.objectContaining({ nativeDriverPortReleased: false }))
+    warn.mockRestore()
   })
 
   it('is idempotent and survives a dead session or a closed stub', async () => {

@@ -42,7 +42,7 @@ web/                        Vue 3 工作台（bun + vite）
   src/App.vue               全局壳：镜像 <html lang|dir>、启动 ActivityMonitor
   src/router.js             17 条路由 + 登录守卫
   src/style.css             唯一全局样式表（单色令牌 + 全站样式）
-  src/lib/                  语言、copy、api、stores、monitor、notifications、voice
+  src/lib/                  语言、copy、api、stores、monitor、notifications、voice、files-limit
   src/lib/copy/scheduler-copy.js  调度器文案（13 语，合并进 hub / errors 命名空间）
   src/views/                16 屏（SchedulesView 含调度水位 / 运行历史 / 触发流 / 策略四区块；
                             FilesView 为共享文件（上传 / 列表 / 下载 / 删除）；
@@ -92,6 +92,13 @@ desktop/
   混合集合里「本页没有技能」不等于「没有技能」。
 - **批量取名**：一页里引用的 `resourceId` 用一次 `POST /api/resources/batch`（≤100 id）解析成名字，
   `missing` 与整个批量失败都回落显示原 id；`TaskCard` 的 `label` 是可选入参，不传即旧行为。
+- **SSE 订阅先关旧 `EventSource`**：`subscribeThreadEvents` / `subscribeTaskEvents` 在 `connect()`
+  开头与 `onerror` 内各 `close()` 一次上一条 source，`close()` 也关当前 source（不是只清定时器）。
+  浏览器对网络级断连本来就会自动重连，叠加显式重连时每掉线一次就多一条永不停歇的连接，
+  服务端还会按断线次数重放整份历史；`DropSource` 先把自动重连停掉，重连只走本函数那条有界路径。
+- **文件上限一次会话只读一次**：`filesLimit()`（`src/lib/files-limit.js`）缓存正数 `maxBytes` 并单飞，
+  `FilesView.load()` 拿到列表后 `rememberFilesLimit()` 回填；`ThreadView.onAttachPicked()` 在比对前
+  `maxBytes <= 0` 时仍会再问一次（选附件早于挂载读取时不能拿 0 当上限）。0 与读取失败永不缓存。
 - **测试**：`cd web && bun run test`（Vitest）。**勿用裸 `bun test`**（Bun 原生 runner 不加载
   `vitest.config.js`，无 jsdom 环境）。**vitest 必须由 Node 启动**：`bun run` 只是用 bun 起
   script，`node_modules/.bin/vitest` 的 shebang 是 `#!/usr/bin/env node`；PATH 里没有 node 时
@@ -102,8 +109,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（40 个 spec、**1102** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（13754 条语句、2561 个分支、546 个函数、13754 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（41 个 spec、**1115** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（13820 条语句、2581 个分支、551 个函数、13820 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -123,10 +130,12 @@ desktop/
   `tests/round4.spec.js` 按「界面 → 端点」逐面钉住正常与异常双路径（知识库、资源新建、
   连接器动作、计算机卡片、调度策略/详情、@提及与解除订阅），防止「有封装无界面」回归。
 - **文案键守卫**：`tests/copy-keys.spec.js` 静态扫描 `src/**` 的 `t()` 调用，按文件里
-  `useCopy('ns')` 决定的命名空间断言字面量键存在且非空（当前 539 处）。缺键返回 `undefined`
+  `useCopy('ns')` 决定的命名空间断言字面量键存在且非空（当前 539 处；`const`/`let`/`var` 三种
+  声明都识别，写成 `let` 不再让整份文件被静默跳过）。缺键返回 `undefined`
   在模板里渲染成空白，覆盖率与 `copy-fallback.spec.js` 都拦不住——`ApprovalCard` 的三个按钮
   就这样在 13 语下全空过了一轮。12 处非字面量调用（`t(key)`、`t(map[x])`）以
-  `文件::表达式` 白名单钉住，增删都要显式改表。
+  `文件::表达式` 白名单钉住，增删都要显式改表；每个站点还必须在 `DYNAMIC_KEYS` 里声明它能产出的键，
+  这些键会逐个到所属命名空间解析（`errors` 直接由 `CODE_KEYS` 的取值派生），盲区只剩「新映射条目忘了同步表」。
 - **系统通知**：工作台只经 `notifyShell()` → `POST /__shell/notify` 投递（`{title, body, link}`），
   标题在发送瞬间用 `useCopy('workspace')` 解析（**不能传 copy key**），且必须 fire-and-forget
   （`Promise.resolve(...).catch()`）；外壳的 `notify_enabled` / `notify_quiet_minutes` 由
@@ -152,8 +161,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **490** 用例、
-  **3517** 语句、**1292** 分支、**255** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **498** 用例、
+  **3580** 语句、**1312** 分支、**258** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -172,6 +181,11 @@ desktop/
 - **验证留痕**：Rust 侧以 CI 的 Linux job 实跑为准；`task.md` 的 M43 记录真实 run/job 直链、
   提交与稳定入口，`ci.yml` 的 cargo / E2E summary 自带 run URL、attempt、commit 与 job 名。
   不抄写看不到的测试行数，链接与 artifact 就是证据。
+- **harness 按进程组收场并自检 4445**：`spawnProcess` 在 POSIX 默认 `detached`（子进程自成组长），
+  `stopProcess` 先打 `-pid` 再退化到直接子进程，宽限期后的 `SIGKILL` 同样打整组——`xvfb-run` 拉起的
+  Xvfb、`tauri-driver` 与 WebKitWebDriver 都在同一组里，只杀脚本会让它们存活并占住 4445。
+  teardown 用 `releasePort(4445, { reap })` 显式确认端口已释放，结果写 `run.json` 的
+  `nativeDriverPortReleased`；仍被占用只告警，不让清场失败掩盖用例结果。
 - **桌面 E2E 只有 Linux 权威**：`desktop/e2e` 的 14 个桌面 spec 都写 `describe.skipIf(info.skipped)`，
   于是「preflight 失败 → 全跳过」与「全绿」在退出码上无从区分。规则是：Linux（WebKitGTK + xvfb）
   跑出的结果是**权威**；其他平台默认跳过并给出 `E2E_ALLOW_BEST_EFFORT=1` 的开启方式，显式开启后

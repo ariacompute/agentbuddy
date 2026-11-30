@@ -244,22 +244,31 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   用例——合并规则（整体回传、只改两个数组、`status` 回填、未解析 id 不被丢弃）与屏幕本身
   （目录取数、只含 Skill 与「只有一个 id」两种包形状、保存携带完整 Entry、前一智能体的迟到响应
   被丢弃、刚打开的记录也能清空、403/503 与无机器码的回落，以及直接调用处理函数覆盖全部写入
-  守卫）。**共 40 个 spec、1102 条用例**，全程离线。
+  守卫）。**共 41 个 spec、1115 条用例**，全程离线。
 - **每一处字面量文案键都按它自己的命名空间校验**：`tests/copy-keys.spec.js` 遍历
   `src/**`，按每个文件声明的 `useCopy('ns')`，断言每一处字面量 `t('键')` 在该表里解析成
-  非空英文串（当前 539 处）。12 处非字面量调用（`t(key)`、`t(map[x])`）是精确白名单，
-  新增一处间接必须显式登记。审批卡三个空白按钮踩的就是这条守卫。
+  非空英文串（当前 539 处）。`const` / `let` / `var` 三种声明都识别，写 `let` 不会再让整份文件
+  被静默跳过。12 处非字面量调用（`t(key)`、`t(map[x])`）是精确白名单，并且每处都要声明它能产出的键：
+  这些键会到同一批表里逐个解析（`lib/errors.js` 由 `CODE_KEYS` 的取值派生，不手抄），
+  映射背后的缺句因此也拦得住。审批卡三个空白按钮踩的就是这条守卫。
+- **重连不再泄漏流**：`subscribeThreadEvents` / `subscribeTaskEvents` 会在处理错误的那个
+  `EventSource` 上先 `close()`（每次显式重连之前也先关掉上一条）。浏览器本身就会对网络级断连
+  自动重连，叠加显式重连时每掉线一次就多一条永不停歇的连接，服务端还会按断线次数重放整份历史。
+  回归用例把数量钉住：连续掉线三次后只有一条 source 处于打开状态，`close()` 之后全部关闭。
+- **附件上限一次运行只读一次**：`/files` 本来就持有列表，因此把 `maxBytes` 记进
+  `lib/files-limit.js`；会话页复用该值，不再为一个标量重拉整份列表。0 与读取失败永不缓存，
+  选中附件时若仍没有上限会再确认一次，挂载读取未落地就选文件的路径不会再发出服务端必拒的附件。
 - `bun run test:coverage`（v8，对应 `make web-coverage`）报告：语句、行、分支、函数四项
-  均 **100%**（13754 条语句、2561 个分支、546 个函数、13754 行）。没有未覆盖的防御分支，
+  均 **100%**（13820 条语句、2581 个分支、551 个函数、13820 行）。没有未覆盖的防御分支，
   也没有从报告里排除任何文件。
 - **断言等的是效果，不是「一拍」。** 点击之后只等一次 `flushPromises` 就是一场竞态：机器一忙，
   点击背后的 promise 链会在断言之后才落地。`testTimeout` / `hookTimeout` 抬到 20s（jsdom 里
   整包 bootstrap 是最慢的用例，v8 插桩再翻倍），凡是「操作完再断言请求 / 路由 / 状态」的地方
   一律用 `vi.waitFor` 等效果。于是「带插桩跑一轮随机红一两条」变成了连跑五轮全绿。
-- `cd desktop && bun run test`（或 `test:coverage`）让发布脚本不再只是「相信它」：**25 个 spec、490 条用例**
+- `cd desktop && bun run test`（或 `test:coverage`）让发布脚本不再只是「相信它」：**25 个 spec、498 条用例**
   覆盖图标编码器、版本戳、三个签名脚本（注入 / 校验 / 密钥规整）、`latest.json` 组装
   （collect / manifest / verify，连每条拒绝路径都算上）与入口判定助手——语句、行、分支、函数
-  四项 **100%**（3517 / 3517 / 1292 / 255），同样没有排除项。它不需要 Rust 工具链，
+  四项 **100%**（3580 / 3580 / 1312 / 258），同样没有排除项。它不需要 Rust 工具链，
   CI 单列一个 job 跑。图标用例现在只断言「这五个文件写下去了」以及「不属于它的文件不被动」，
   而不是「目录里恰好五个文件」——`tauri icon` 会在同一目录留下 android/、ios/ 与
   Square*Logo 一套。
@@ -296,3 +305,11 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   回形针上传的附件重载后仍可下载、`origin=browser` 渲染成动作卡、建议的接受 / 编辑 / 驳回各一条、
   头像取嵌套 persona 的 `avatar_ref`、保存的 `knowledge_ref` 从资源里读回。stub 也补上了
   `POST /api/resources/batch` 与对应探针，任务列表的取名路径因此进入契约测试，而不是永远走失败回落。
+  同族的另外三处竞态也一并修掉：WebKit 在首帧结算前会返回空串的元素文本读取、`location.reload()`
+  之后紧接着导航落进半启动文档、以及 `open()` 被侧栏自己的 `section.card` 提前满足的知识库计数——
+  现在分别等元素文本、等 reload 后的路由与 composer、等 `article.card`。
+- **harness 按进程组收场**：`xvfb-run` 包着 `tauri-driver`，后者再拉起应用与 `WebKitWebDriver`；
+  只杀 `xvfb-run` 脚本会把 `Xvfb` 与原生 driver 留在后台，而残留的 `WebKitWebDriver` 占住写死的
+  4445，使之后每条 orchestrator 用例都等到超时。现在 POSIX 上的子进程默认 `detached`（自成组长），
+  先整组 `SIGTERM`、宽限期后整组 `SIGKILL`，teardown 再**问端口**是否已释放（未释放则按镜像名再清一次），
+  结果写进 `run.json` 的 `nativeDriverPortReleased`。E2E 文档的用例数也重新对齐：16 个 spec / 139 条用例。
