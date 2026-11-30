@@ -197,11 +197,30 @@ mod tests {
     #[test]
     fn rejects_a_wrong_token_of_the_same_shape() {
         let auth = Auth::new();
-        let wrong = "0".repeat(auth.token().len());
-        if wrong == auth.token() {
-            return; // astronomically unlikely, and the assertion below is moot
-        }
+        // Flip every hex digit: same shape, guaranteed different value.
+        let wrong: String = auth.token().chars().map(|c| if c == '0' { '1' } else { '0' }).collect();
         assert!(!auth.authorized(&headers_with_cookie(&format!("{COOKIE_NAME}={wrong}"))));
+    }
+
+    /// Only `Bearer` is the proxy's credential. A different scheme, or a Cookie
+    /// header that is not text, cannot authorize a request.
+    #[test]
+    fn a_non_bearer_header_and_a_binary_cookie_authorize_nothing() {
+        let auth = Auth::new();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic abc"));
+        assert!(!auth.authorized(&headers));
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, HeaderValue::from_bytes(&[0x80, 0x81]).expect("obs-text"));
+        assert!(!auth.authorized(&headers));
+    }
+
+    #[test]
+    fn the_default_auth_is_a_fresh_one() {
+        let first = Auth::default();
+        let second = Auth::default();
+        assert_ne!(first.token(), second.token());
     }
 
     #[test]

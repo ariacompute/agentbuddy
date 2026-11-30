@@ -104,4 +104,12 @@ mod tests {
         assert_eq!(name.as_str(), "content-security-policy");
         assert!(value.to_str().unwrap().contains("nonce-abc"));
     }
+
+    /// The nonce comes from our own generator today, but a header that cannot be
+    /// built must fail closed instead of panicking a request.
+    #[test]
+    fn a_nonce_that_cannot_be_a_header_fails_closed() {
+        let (_, value) = header("line\nbreak");
+        assert_eq!(value.to_str().unwrap(), "default-src 'none'");
+    }
 }

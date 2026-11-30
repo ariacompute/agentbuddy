@@ -388,10 +388,20 @@ pub fn rewrite_location(raw: &str, base: &str, self_url: &str) -> String {
 /// Why an upstream request failed, as a machine-readable reason the connection
 /// page can translate.
 pub fn classify(err: &reqwest::Error) -> &'static str {
-    if err.is_timeout() {
+    classify_reason(&error_chain(err), err.is_timeout(), err.is_connect())
+}
+
+/// The decision half of [`classify`], so every reason can be reached without
+/// having to build a real TLS failure.
+///
+/// `certificate` is matched against the whole source chain because rustls
+/// reports it several layers down and the wording has changed between releases
+/// ("invalid peer certificate", "unknown issuer", "self-signed certificate").
+fn classify_reason(chain: &str, is_timeout: bool, is_connect: bool) -> &'static str {
+    if is_timeout {
         return "timeout";
     }
-    let chain = error_chain(err).to_ascii_lowercase();
+    let chain = chain.to_ascii_lowercase();
     if chain.contains("certificate")
         || chain.contains("unknown issuer")
         || chain.contains("self-signed")
@@ -399,7 +409,7 @@ pub fn classify(err: &reqwest::Error) -> &'static str {
     {
         return "certificate";
     }
-    if err.is_connect() {
+    if is_connect {
         return "unreachable";
     }
     "unexpected"
@@ -611,5 +621,330 @@ mod tests {
         {
             assert!(!drop_response_header(name), "{name} belongs to the server");
         }
+    }
+}
+
+/// The forwarding path itself, over a real socket.
+///
+/// The pure functions above decide what a header or a cookie should become;
+/// these cases check that the decision is actually wired into the request the
+/// proxy sends and the response it hands back — the part that was previously
+/// only reachable by starting the whole app.
+#[cfg(test)]
+mod forwarding {
+    use super::*;
+    use crate::config::{AppConfig, ConfigStore};
+    use crate::proxy::ProxyState;
+    use axum::body::Bytes;
+    use axum::http::{HeaderMap, Method, Uri};
+    use axum::routing::any;
+    use axum::Router;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tokio::sync::RwLock;
+
+    static DIRS: AtomicU64 = AtomicU64::new(0);
+
+    /// A scratch directory that removes itself, so a failing assertion does not
+    /// leave a session file behind.
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn state_at(base: &str, self_url: &str) -> (ProxyState, Scratch) {
+        let n = DIRS.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("agentbuddy-forward-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let store = Arc::new(ConfigStore::new(dir.clone()));
+        let jar = Arc::new(Jar::default());
+        let clients = Clients::new(jar.clone()).expect("the forwarding client builds");
+        let mut config = AppConfig::default();
+        config.server_url = base.to_string();
+        let config = Arc::new(RwLock::new(config));
+        let executor = Arc::new(crate::executor::Executor::new(store.clone(), config.clone()));
+        let state = ProxyState {
+            clients,
+            config,
+            store,
+            self_url: self_url.to_string(),
+            app: None,
+            jar,
+            executor,
+            auth: None,
+            unread: Arc::new(std::sync::Mutex::new(0)),
+            upgrade: None,
+        };
+        (state, Scratch(dir))
+    }
+
+    /// Starts `router` on a loopback port and returns its base URL. The task is
+    /// dropped with the test, which closes the listener.
+    async fn serve(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        format!("http://{addr}")
+    }
+
+    /// Reports what the server actually received, so the test can assert on the
+    /// request instead of on the proxy's intentions.
+    async fn echo(method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+        let text = |name: &str| {
+            headers
+                .get(name)
+                .map(|value| value.to_str().unwrap_or("<binary>").to_string())
+                .unwrap_or_default()
+        };
+        axum::Json(serde_json::json!({
+            "method": method.as_str(),
+            "uri": uri.to_string(),
+            "body": String::from_utf8_lossy(&body),
+            "accept_encoding": text("accept-encoding"),
+            "host": text("host"),
+            "cookie": text("cookie"),
+            "origin": text("origin"),
+            "authorization": text("authorization"),
+        }))
+        .into_response()
+    }
+
+    fn proxy_request(method: &str, path: &str, body: &str) -> Request {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/json")
+            // Belongs to the loopback origin, not to the server.
+            .header("host", "127.0.0.1:1")
+            .header("cookie", "ab_proxy=leaked; ab_session=leaked")
+            .header("origin", "http://127.0.0.1:1")
+            .header("referer", "http://127.0.0.1:1/")
+            .header("authorization", "Bearer server-issued")
+            .body(Body::from(body.to_string()))
+            .expect("proxy request")
+    }
+
+    async fn decode(response: Response) -> (StatusCode, serde_json::Value) {
+        let (parts, body) = response.into_parts();
+        let bytes = to_bytes(body, 1 << 20).await.expect("body");
+        (parts.status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    #[tokio::test]
+    async fn forwards_the_request_with_the_headers_the_server_owns() {
+        let base = serve(Router::new().route("/api/tasks", any(echo))).await;
+        let (state, _scratch) = state_at(&base, "http://127.0.0.1:41000").await;
+
+        let (status, body) =
+            decode(forward(&state, proxy_request("POST", "/api/tasks?since=7", r#"{"a":1}"#)).await).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["method"], "POST");
+        assert_eq!(body["uri"], "/api/tasks?since=7");
+        assert_eq!(body["body"], r#"{"a":1}"#);
+        // SSE only stays readable if the upstream is asked for identity.
+        assert_eq!(body["accept_encoding"], "identity");
+        // The server's own credential travels; the loopback origin's does not.
+        assert_eq!(body["authorization"], "Bearer server-issued");
+        assert_eq!(body["cookie"], "", "the jar owns cookies, not the WebView");
+        assert_eq!(body["origin"], "", "the loopback origin means nothing upstream");
+        assert_ne!(body["host"], "127.0.0.1:1", "the upstream host is the server's, not ours");
+    }
+
+    #[tokio::test]
+    async fn answers_not_configured_without_trying_the_network() {
+        let (state, _scratch) = state_at("", "http://127.0.0.1:41000").await;
+        let response = forward(&state, proxy_request("GET", "/api/tasks", "")).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let (_, body) = decode(response).await;
+        assert_eq!(body["code"], "server_not_configured");
+    }
+
+    #[tokio::test]
+    async fn reports_an_unreachable_server_as_a_machine_code() {
+        // Port 1 is never a configured server on a machine running the suite.
+        let (state, _scratch) = state_at("http://127.0.0.1:1", "http://127.0.0.1:41000").await;
+        let response = forward(&state, proxy_request("GET", "/api/tasks", "")).await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        // Never cacheable, never sniffable into a document.
+        assert_eq!(response.headers().get("cache-control").unwrap().to_str().unwrap(), "no-store");
+        assert_eq!(
+            response.headers().get("x-content-type-options").unwrap().to_str().unwrap(),
+            "nosniff"
+        );
+        let (_, body) = decode(response).await;
+        assert_eq!(body["code"], "unreachable");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_body_past_the_ceiling_instead_of_buffering_it() {
+        let (state, _scratch) = state_at("http://127.0.0.1:1", "http://127.0.0.1:41000").await;
+        let oversized = vec![b'a'; crate::proxy::MAX_REQUEST_BODY + 1];
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/tasks")
+            .body(Body::from(oversized))
+            .expect("request");
+        let (status, body) = decode(forward(&state, request).await).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(body["code"], "request_body_unreadable");
+    }
+
+    #[tokio::test]
+    async fn rewrites_a_cookie_and_a_redirect_on_the_way_back() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let base = format!("http://{addr}");
+        let location = format!("{base}/api/auth/oauth/callback?code=abc&state=xyz");
+        let router = Router::new().route(
+            "/login",
+            any(move || {
+                let location = location.clone();
+                async move {
+                    // Two Set-Cookie headers, as a login + session refresh really
+                    // arrives; a builder appends where a tuple would overwrite.
+                    HttpResponse::builder()
+                        .status(StatusCode::FOUND)
+                        .header("location", location)
+                        .header("set-cookie", "sid=abc; Path=/api; Secure; HttpOnly")
+                        .header("set-cookie", "ab_proxy=deadbeef; Path=/")
+                        .body(Body::empty())
+                        .expect("upstream response")
+                }
+            }),
+        );
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let (state, _scratch) = state_at(&base, "http://127.0.0.1:41000").await;
+        // Nothing in the jar, so a `Secure` cookie over plain http is refused by
+        // the jar and the saved session is cleared instead of written.
+        let response = forward(&state, proxy_request("GET", "/login", "")).await;
+
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(
+            response.headers().get("location").map(|v| v.to_str().unwrap()),
+            Some("http://127.0.0.1:41000/api/auth/oauth/callback?code=abc&state=xyz")
+        );
+        let cookies: Vec<_> = response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|value| value.to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(cookies, vec!["sid=abc; HttpOnly; Path=/".to_string()], "the proxy cookie is not the server's to write");
+    }
+
+    #[tokio::test]
+    async fn keeps_a_header_value_it_cannot_read_as_text_out_of_the_answer() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let router = Router::new().route(
+            "/raw",
+            any(|| async {
+                let mut headers = HeaderMap::new();
+                // obs-text: legal on the wire, not UTF-8.
+                headers.insert("set-cookie", HeaderValue::from_bytes(&[0x80, 0x81]).expect("obs-text"));
+                headers.insert("location", HeaderValue::from_bytes(&[0x80]).expect("obs-text"));
+                (headers, "ok")
+            }),
+        );
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let base = format!("http://{addr}");
+        let (state, _scratch) = state_at(&base, "http://127.0.0.1:41000").await;
+        let response = forward(&state, proxy_request("GET", "/raw", "")).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().get("set-cookie").is_none());
+        assert!(response.headers().get("location").is_none());
+    }
+
+    /// The four reasons the connection page has to tell apart. `classify`
+    /// itself is only a wrapper over this decision plus the reqwest error that
+    /// produced it (see the `unreachable` case above).
+    #[test]
+    fn names_every_reason_a_request_can_fail() {
+        assert_eq!(classify_reason("", true, false), "timeout");
+        assert_eq!(classify_reason("invalid peer certificate", false, true), "certificate");
+        assert_eq!(classify_reason("unknown issuer", false, false), "certificate");
+        assert_eq!(classify_reason("self-signed certificate", false, false), "certificate");
+        assert_eq!(classify_reason("self signed cert", false, false), "certificate");
+        assert_eq!(classify_reason("connection refused", false, true), "unreachable");
+        assert_eq!(classify_reason("connection refused", false, false), "unexpected");
+    }
+
+    /// The admission token is the proxy's secret: a request may carry it to get
+    /// past the proxy, but it must never reach the server.
+    #[tokio::test]
+    async fn never_forwards_the_proxy_token_itself() {
+        let base = serve(Router::new().route("/api/tasks", any(echo))).await;
+        let (mut state, _scratch) = state_at(&base, "http://127.0.0.1:41000").await;
+        let auth = Arc::new(crate::proxy::auth::Auth::new());
+        let token = auth.token().to_string();
+        state.auth = Some(auth);
+
+        let send = |authorization: HeaderValue| {
+            Request::builder()
+                .method("GET")
+                .uri("/api/tasks")
+                .header("authorization", authorization)
+                .body(Body::empty())
+                .expect("request")
+        };
+        let seen = |body: serde_json::Value| body["authorization"].as_str().unwrap_or_default().to_string();
+
+        let (_, body) = decode(
+            forward(&state, send(format!("Bearer {token}").parse().expect("bearer"))).await,
+        )
+        .await;
+        assert_eq!(seen(body), "", "the proxy token stays in the proxy");
+
+        let (_, body) = decode(forward(&state, send(HeaderValue::from_static("Bearer server-token"))).await).await;
+        assert_eq!(seen(body), "Bearer server-token", "the server's own bearer travels");
+
+        let (_, body) = decode(forward(&state, send(HeaderValue::from_static("Basic abc"))).await).await;
+        assert_eq!(seen(body), "Basic abc", "only a bearer is ever the proxy's");
+
+        // A value that is not UTF-8 cannot be compared, so it is not ours.
+        let raw = HeaderValue::from_bytes(&[0x80, 0x81]).expect("obs-text");
+        let (_, body) = decode(forward(&state, send(raw)).await).await;
+        assert_eq!(seen(body), "<binary>");
+    }
+
+    /// The TLS opt-out is a second client, and using it is what a user who
+    /// turned the setting on expects.
+    #[tokio::test]
+    async fn an_unverified_client_is_used_when_the_setting_is_on() {
+        let base = serve(Router::new().route("/api/tasks", any(echo))).await;
+        let (state, _scratch) = state_at(&base, "http://127.0.0.1:41000").await;
+        state.config.write().await.accept_invalid_certs = true;
+        let response = forward(&state, proxy_request("GET", "/api/tasks", "")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    /// A base that cannot name an origin never writes a session: `forward` has
+    /// already refused the request, and the two guards are what keep a partially
+    /// configured install from saving a cookie under an empty server name.
+    #[tokio::test]
+    async fn an_unusable_base_writes_no_session() {
+        let (state, _scratch) = state_at("", "http://127.0.0.1:41000").await;
+        persist_session(&state, "");
+        persist_session(&state, "not a url");
+        assert_eq!(state.store.load_session_cookie(""), None);
+    }
+
+    #[test]
+    fn an_empty_cookie_attribute_does_not_become_a_header() {
+        // `sid=1;;Path=/` is what a hand-rolled Set-Cookie looks like; the empty
+        // segment must not be emitted as `; ;`.
+        assert_eq!(rewrite_set_cookie("sid=1;;Path=/").as_deref(), Some("sid=1; Path=/"));
     }
 }

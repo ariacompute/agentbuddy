@@ -196,6 +196,9 @@ mod tests {
         assert_eq!(platform_key("linux", "x86_64").as_deref(), Some("linux-x86_64"));
         assert_eq!(platform_key("windows", "aarch64").as_deref(), Some("windows-aarch64"));
         assert_eq!(platform_key("linux", "x86").as_deref(), Some("linux-i686"));
+        // 32-bit ARM is still a published target even though the release matrix
+        // does not build it; the key must map the way the manifest does.
+        assert_eq!(platform_key("linux", "arm").as_deref(), Some("linux-armv7"));
         assert_eq!(platform_key("freebsd", "x86_64"), None);
         assert_eq!(platform_key("windows", "sparc"), None);
     }

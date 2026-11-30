@@ -6,7 +6,7 @@
 #   • scripts  → Vitest suite (bun) under desktop/ for the release-time scripts
 #                (icon encoder, version stamp, signing secrets, latest.json) —
 #                no Rust toolchain needed, so it stays a one-minute job
-#   • desktop  → `cargo test` under desktop/src-tauri
+#   • desktop  → `cargo test` plus a line-coverage ratchet under desktop/src-tauri
 #   • e2e      → desktop/e2e: drives the real debug desktop binary through
 #                tauri-driver + WebKitWebDriver against a deterministic stub.
 #                Linux only: this is the authoritative full run; on Windows the
@@ -170,6 +170,19 @@ jobs:
           set -o pipefail
           cargo test 2>&1 | tee desktop-test.log
 
+      # Rust has no v8-style four-metric gate: GUI glue (tray, app setup,
+      # updater, OS keychain) cannot run headless. The line ratchet is a real
+      # exit code, not a printed report, and has no exclusions. Raise it only
+      # when more of that glue becomes testable.
+      - name: Rust line coverage (>=88%, Linux)
+        if: matrix.os == 'ubuntu-22.04'
+        working-directory: desktop/src-tauri
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo install cargo-llvm-cov --locked
+          cargo llvm-cov --summary-only --fail-under-lines 88 | tee desktop-coverage.log
+
       # Windows CI cannot start the Tauri native test binary, so it compiles only.
       - name: Cargo test (Windows, compile only)
         if: matrix.os != 'ubuntu-22.04'
@@ -191,6 +204,12 @@ jobs:
             echo '```'
             grep -E '^(running [0-9]+ tests|test result:)' desktop-test.log || true
             echo '```'
+            echo
+            echo '### Rust line coverage (Linux, gate >=88%)'
+            echo
+            echo '```'
+            grep '^TOTAL' desktop-coverage.log || true
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the desktop test log
@@ -198,7 +217,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: desktop-test-log
-          path: desktop/src-tauri/desktop-test.log
+          path: |
+            desktop/src-tauri/desktop-test.log
+            desktop/src-tauri/desktop-coverage.log
           if-no-files-found: error
 
   # ------------------------------------------- desktop app E2E (tauri-driver)

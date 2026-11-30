@@ -68,6 +68,10 @@ desktop-test-report: desktop-install icons ## Same run, plus a pasteable summary
 		grep -E '^(running [0-9]+ tests|test result:)' desktop-test.log || true; \
 		echo '```'; }
 
+.PHONY: desktop-coverage
+desktop-coverage: desktop-install icons web-build ## Rust tests with a line-coverage ratchet (>=88%, no exclusions; cargo-llvm-cov required).
+	cd $(DESK)/src-tauri && cargo llvm-cov --summary-only --fail-under-lines 88
+
 .PHONY: desktop-scripts-test
 desktop-scripts-test: desktop-install ## Vitest for the release-time scripts and the e2e harness (stamp / icons / signing / manifests / stub / driver).
 	cd $(DESK) && $(BUN) run test

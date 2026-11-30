@@ -145,7 +145,7 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **487** 用例、
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **488** 用例、
   **3476** 语句、**1282** 分支、**255** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
@@ -298,6 +298,10 @@ desktop/
   **CI 还要先构建 `web/dist`**：`rust-embed` 在编译期把它嵌进二进制，缺了 `proxy/static_files.rs`
   里依赖 `index.html` / `theme-init.js` 的那几条用例（版本戳、客户端路由回落与**每响应** CSP nonce、
   缺文件 404、`assets/` 长缓存）会走「未构建则跳过」分支——绿，但什么也没证明。
+  **Rust 覆盖率只钉行阈值 88%**（`make desktop-coverage` / CI desktop job 的
+  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.55%）：没有 exclude、没有
+  `ignore`，失败就是退出码 1。这是 GUI 装配层（tray / app setup / updater / OS 凭据库）无法
+  headless 执行下的诚实棘轮，补上来后**只上调不下调**；web / scripts / e2e 三道 v8 门仍是四项 100%。
   本机若 `cargo` 报 `untrusted mount point`（`~/.cargo/bin` 的 shim 起不来），直接调
   `%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe`（并把该目录
   加到 `PATH` 以找到 `rustc`）即可完成 `cargo test --no-run` 的编译校验。
@@ -381,6 +385,7 @@ make desktop-dev      # web-build + tauri dev
 make desktop-build    # web-build + tauri build（宿主平台安装包）
 make desktop-test     # cargo test
 make desktop-test-report # 同上 + desktop-test.log 与可粘贴摘要（与 CI 的 step summary 同形）
+make desktop-coverage # cargo llvm-cov + 行覆盖 >=88% 闸门（需 cargo-llvm-cov）
 make desktop-check    # cargo check --all-targets
 make web-smoke        # 真 socket + node:http 桩（store 与 api.js）
 make desktop-smoke    # 真上游 + 真 axum 代理（bootstrap → 转发 → 通知）

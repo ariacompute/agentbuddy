@@ -1020,4 +1020,32 @@ mod tests {
         let body: serde_json::Value = foreign.json().await.unwrap();
         assert_eq!(body["code"], "proxy_origin_refused");
     }
+
+    #[test]
+    fn proxy_errors_name_what_failed() {
+        let bind = ProxyError::Bind(std::io::Error::other("busy"));
+        assert!(bind.to_string().contains("cannot listen"));
+        // A URL reqwest cannot parse is enough to produce a real Client error.
+        let client = reqwest::Client::new().get("not a url").build().unwrap_err();
+        assert!(ProxyError::Client(client).to_string().contains("forwarding client"));
+    }
+
+    #[tokio::test]
+    async fn seeding_the_jar_skips_empty_cookie_parts() {
+        use reqwest::cookie::CookieStore;
+        let dir = std::env::temp_dir().join(format!("agentbuddy-jar-seed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ConfigStore::new(dir.clone());
+        let server = "https://hub.example.com";
+        store.save_session(server, "sid=abc;; theme=dark").unwrap();
+        let jar = Arc::new(Jar::default());
+        seed_jar_from_store(&jar, &store, server);
+        let header = jar.cookies(&Url::parse(server).unwrap()).unwrap();
+        let text = header.to_str().unwrap();
+        assert!(text.contains("sid=abc"), "the session must survive the restart: {text}");
+        assert!(text.contains("theme=dark"), "later parts must survive too: {text}");
+        assert!(!text.contains(";;"), "empty parts are not cookies");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

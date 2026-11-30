@@ -765,4 +765,92 @@ mod tests {
         assert_eq!(store.load(), AppConfig::default());
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// A backend that can hold secrets but refuses to write one, so the refusal
+    /// branches are reachable without a real credential store.
+    struct FailingSecrets(session::Memory);
+
+    impl SessionBackend for FailingSecrets {
+        fn load(&self, server: &str) -> Option<String> {
+            self.0.load(server)
+        }
+        fn save(&self, server: &str, cookie: &str) -> Result<(), String> {
+            self.0.save(server, cookie)
+        }
+        fn kind(&self) -> &'static str {
+            "failing"
+        }
+        fn stores_secrets(&self) -> bool {
+            true
+        }
+        fn load_secret(&self, name: &str) -> Option<String> {
+            self.0.load_secret(name)
+        }
+        fn save_secret(&self, _name: &str, _value: &str) -> Result<(), String> {
+            Err("the store is locked".to_string())
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("agentbuddy-cfg-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn errors_name_which_part_of_the_config_failed() {
+        let io = ConfigError::from(std::io::Error::other("boom"));
+        assert!(io.to_string().contains("config file"));
+        let json = ConfigError::from(serde_json::from_str::<serde_json::Value>("{").unwrap_err());
+        assert!(json.to_string().contains("not valid JSON"));
+        let session = ConfigError::Session("denied".to_string());
+        assert!(session.to_string().contains("cannot store the session"));
+    }
+
+    #[test]
+    fn saving_a_session_removes_the_legacy_plaintext_copy() {
+        let dir = scratch("legacy-session");
+        let store = ConfigStore::with_session(dir.clone(), Arc::new(session::Memory::new()));
+        let legacy = session_path_for(&dir);
+        session::write_session_file(&legacy, "https://hub.example.com", "sid=old").unwrap();
+        store.save_session("https://hub.example.com", "sid=new").unwrap();
+        assert!(!legacy.exists(), "a credential store must not leave a plaintext copy behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_the_api_key_also_clears_the_stored_secret() {
+        let dir = scratch("clear-key");
+        let backend = Arc::new(session::Memory::new());
+        backend.save_secret(EXECUTOR_SECRET, "sk-1").unwrap();
+        let store = ConfigStore::with_session(dir.clone(), backend.clone());
+        store.save(&AppConfig::default()).unwrap();
+        assert_eq!(backend.load_secret(EXECUTOR_SECRET), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_that_refuses_a_secret_leaves_the_key_in_the_owner_only_file() {
+        let dir = scratch("refused-secret");
+        let store = ConfigStore::with_session(dir.clone(), Arc::new(FailingSecrets(session::Memory::new())));
+        let mut config = AppConfig::default();
+        config.executor_api_key = "sk-keep".to_string();
+        store.save(&config).unwrap();
+        assert!(fs::read_to_string(store.path()).unwrap().contains("sk-keep"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_legacy_session_stays_readable_when_the_store_refuses_to_take_it() {
+        let dir = scratch("refused-migration");
+        let store = ConfigStore::with_session(dir.clone(), Arc::new(FailingSecrets(session::Memory::new())));
+        session::write_session_file(&session_path_for(&dir), "https://hub.example.com", "sid=old").unwrap();
+        assert_eq!(
+            store.load_session_cookie("https://hub.example.com").as_deref(),
+            Some("sid=old"),
+            "a refused migration must not sign the user out"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

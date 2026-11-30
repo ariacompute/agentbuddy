@@ -62,6 +62,15 @@ mod tests {
         assert_ne!(CREATE_NO_WINDOW, 0x0000_0800);
     }
 
+    /// Away from Windows the helpers are no-ops, so callers never need a `cfg`.
+    /// Calling them here also keeps the non-Windows body under the coverage gate.
+    #[cfg(not(windows))]
+    #[test]
+    fn hiding_a_child_is_a_no_op_away_from_windows() {
+        hide(&mut std::process::Command::new("true"));
+        hide_async(&mut tokio::process::Command::new("true"));
+    }
+
     /// The rule that keeps the bug from coming back: every child process in the
     /// shell has to be started hidden. Reading the sources is the only way to
     /// prove it — the flag leaves no trace a unit test could inspect, and the

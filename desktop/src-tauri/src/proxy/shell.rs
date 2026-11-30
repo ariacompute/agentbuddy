@@ -1032,6 +1032,157 @@ mod tests {
         assert!(!saved.executor_enabled);
     }
 
+    fn post_json(path: &str, body: serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("shell request")
+    }
+
+    #[tokio::test]
+    async fn saving_every_config_field_applies_the_same_limits_as_the_executor_route() {
+        let state = state().await;
+        let body = serde_json::json!({
+            "server_url": "http://127.0.0.1:3500",
+            "accept_invalid_certs": true,
+            "lang": "ar",
+            "theme": "dark",
+            "background": false,
+            "notify_enabled": false,
+            "notify_quiet_minutes": 5,
+            "executor_enabled": false,
+            "executor_root": " /tmp/agentbuddy-e2e ",
+            "executor_allowlist": ["git", " ", "npm"],
+            "executor_max_concurrency": 99,
+            "executor_api_key": " sk-1 ",
+            "upgrade_auto_check": false,
+            "upgrade_skipped_version": "9.9.9",
+        });
+        let (status, json) = decode(handle(&state, post_json("/__shell/config", body)).await).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["ok"], true);
+
+        let saved = state.store.load();
+        assert_eq!(saved.server_url, "http://127.0.0.1:3500");
+        assert!(saved.accept_invalid_certs);
+        assert_eq!(saved.lang, "ar");
+        assert_eq!(saved.theme, "dark");
+        assert!(!saved.background);
+        assert!(!saved.notify_enabled);
+        assert_eq!(saved.notify_quiet_minutes, 5);
+        assert_eq!(saved.executor_root, "/tmp/agentbuddy-e2e");
+        assert_eq!(saved.executor_allowlist, vec!["git".to_string(), "npm".to_string()]);
+        assert_eq!(saved.executor_max_concurrency, 8);
+        assert_eq!(saved.executor_api_key, "sk-1");
+        assert!(!saved.upgrade_auto_check);
+        assert_eq!(saved.upgrade_skipped_version, "9.9.9");
+    }
+
+    #[tokio::test]
+    async fn a_bad_policy_is_refused_by_both_settings_routes_before_it_is_saved() {
+        for path in ["/__shell/config", "/__shell/executor"] {
+            let state = state().await;
+            let body = if path == "/__shell/config" {
+                serde_json::json!({
+                    "executor_enabled": true,
+                    "executor_root": "relative/path",
+                    "executor_allowlist": ["git"],
+                })
+            } else {
+                serde_json::json!({
+                    "enabled": true,
+                    "root": "relative/path",
+                    "allowlist": ["git"],
+                })
+            };
+            let (status, json) = decode(handle(&state, post_json(path, body)).await).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path} must refuse a relative root");
+            assert_eq!(json["reason"], "root_unusable");
+            assert!(!state.store.load().executor_enabled, "{path} must not save a refused policy");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_config_file_that_cannot_be_written_is_reported_not_silently_accepted() {
+        let state = state().await;
+        // A directory where `config.json` should be makes the write fail without
+        // depending on file ownership or on running as root.
+        std::fs::create_dir_all(state.store.path()).expect("blocking directory");
+        for path in ["/__shell/config", "/__shell/executor"] {
+            let (status, json) = decode(handle(&state, post_json(path, serde_json::json!({}))).await).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path} lost the save failure");
+            assert_eq!(json["reason"], "not_saved");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_connection_probe_tells_an_invalid_address_from_a_refused_one() {
+        let state = state().await;
+        let (status, json) = decode(
+            handle(&state, post_json("/__shell/test", serde_json::json!({}))).await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["reason"], "empty");
+
+        let (status, json) = decode(
+            handle(
+                &state,
+                post_json("/__shell/test", serde_json::json!({ "server_url": "not a url" })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["reason"], "invalid");
+
+        let (status, json) = decode(
+            handle(
+                &state,
+                post_json(
+                    "/__shell/test",
+                    serde_json::json!({ "server_url": "http://127.0.0.1:1" }),
+                ),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["reason"], "unreachable");
+    }
+
+    #[tokio::test]
+    async fn the_connection_probe_accepts_any_http_answer_from_healthz() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+        let state = state().await;
+        let (status, json) = decode(
+            handle(
+                &state,
+                post_json(
+                    "/__shell/test",
+                    serde_json::json!({ "server_url": format!("http://{addr}") }),
+                ),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["status"], 401, "a gated server still has the right address");
+    }
+
     #[tokio::test]
     async fn an_unreadable_executor_body_is_rejected() {
         let state = state().await;

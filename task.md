@@ -2272,7 +2272,70 @@ stub 有 79 条路由，但没有任何一条断言保证「每条路由都有�
 
 | 项 | 结果 |
 | --- | --- |
-| `cd desktop && bun run test:coverage` | **25 spec / 487 用例全绿**，四项 **100%**（3476 语句、1282 分支、255 函数） |
+| `cd desktop && bun run test:coverage` | **25 spec / 488 用例全绿**，四项 **100%**（3476 语句、1282 分支、255 函数） |
 | `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | **2 文件 / 16 用例全绿**，退出码 0（新增的探针用例 589ms） |
 
 未改动 `src-tauri` 与 `web/`；`AGENTS.md`、`desktop/e2e/README.md` 同步了数字与「加路由必须加探针」。
+
+## M53 — Rust 覆盖率：先补真实转发路径，确认 100% 的结构性边界（2026-11-30）
+
+接 M51 §4 的 Rust 基线（`cargo llvm-cov`：258 用例、行 85.97%）。本轮不碰 `src-tauri` 的运行期
+装配，先把**能确定的纯逻辑与转发路径**补齐，并用实测确认「行覆盖 100%」在这套代码里到底卡在哪。
+
+### 1. 补进去的测试
+
+- `proxy/forward.rs` 新增 `mod forwarding`（11 条）：真 socket + axum 上游，跑完整的
+  `forward()`——请求头剥离（Cookie / Origin / Referer / loopback Host、代理 token 不转发）、
+  `identity` 编码、POST body 流式转发、`Set-Cookie` 改写与 `ab_proxy` 丢弃、`Location` 的
+  origin 比对改写、非 UTF-8 头值跳过、不可达上游的机器码与 `no-store`/`nosniff`、
+  32 MiB body 上限、TLS 豁免走第二个 client、 Cookie/Session 迁移的两个分支。
+- `classify()` 拆出纯函数 `classify_reason(chain, is_timeout, is_connect)`：四种失败原因
+  都能不依赖真 TLS 失败来判定；`classify()` 只剩取错链的一层包装。
+- `config.rs` 增加可注入的失败 backend，覆盖 `ConfigError` 的三种显示、session 从文件迁移到
+  credential store 的成功/失败、关闭执行节点时清除已存密钥、以及存储拒绝写密钥时把 key 留在
+  owner-only 的 `config.json` 里。
+- `proxy/auth.rs`：非 Bearer 头与二进制 Cookie 不得鉴权、`Auth::default()` 是新的实例、
+  「同形状错 token」改为逐位取反（去掉测试里自己那条不可达的早退分支）。
+- `console.rs` / `proxy/csp.rs` / `upgrade/manifest.rs`：非 Windows 的 no-op、不可构造的 CSP
+  头值 fail-closed、`arm → armv7` 平台键。
+- 第二轮补 `proxy/shell.rs`：一次性保存全部配置字段并核对裁剪/钳制、两条设置路由都拒绝
+  不可用 policy、配置文件写不下去时报 `not_saved`、连接探测区分空地址 / 非法地址 / 拒连 /
+  401（有应答即地址正确）。`proxy/mod.rs`：`ProxyError` 的两种显示与 jar 回放跳过空 cookie 段。
+
+### 2. 实测结果与边界
+
+| 项 | 结果 |
+| --- | --- |
+| `cd desktop/src-tauri && cargo test` | **285 用例全绿**（+27），无编译警告 |
+| `cargo llvm-cov --summary-only` | 行 **88.55%**（6620 中欠 758，原 85.97%）；forward.rs 84.35% → **98.34%**，shell.rs 94.98% → 97.78%，config.rs 93.50% → 97.19%，console/csp/manifest 100% |
+
+「行 100%」目前过不去的原因是结构性的，不是少写几条用例：
+
+- `forward.rs` 剩 10 行：`invalid_target` / `unsupported_method` 在 hyper+reqwest 的同一套
+  token 语法下不可达；`builder()` / `headers_mut()` / `header()` / `to_str()` 的失败兜底由生产者
+  保证不可达；另有 3 行是测试里常驻 `tokio::spawn` 的收尾——**llvm-cov 把 `#[cfg(test)]` 代码
+  也算进分母**。
+- `static_files.rs` 的缺口是 `if !built() { skip; return; }` 的跳过分支与 `#[derive(RustEmbed)]`
+  生成行。`session.rs` 的 Keyring 实现必须碰真 OS 凭据库才能执行；`tray.rs` / `lib.rs` 需要
+  Tauri mock runtime 且 tray icon 仍要真桌面；`upgrade/mod.rs` 还要 updater 插件和网络。
+- 若要硬推 100%，只能删防御分支、给 keyring/updater 加 trait、把 setup 从 `run()` 里抽出来并
+  用 mock runtime 驱动，再为测试脚手架本身消除分支——这是数轮独立改造，且会把 GUI 装配层
+  为了覆盖率改形。
+
+### 3. 决策：采用 (B) 行阈值棘轮
+
+已选 B：Rust 不追行 100%，改为 `cargo llvm-cov --summary-only --fail-under-lines 88` 的**闸门**
+（当前 88.55%，留 0.55 点余量；没有 exclude / ignore，跌破即退出码 1）。阈值钉在 measured
+baseline 之下而不是 90，是因为剩下 758 行几乎全是 tray / app setup / updater / keyring 与
+派生代码，达到 90 就要先做那几轮生产结构改造——那恰恰是 B 要避免的。
+
+- `Makefile` 新增 `desktop-coverage`（依赖 `icons` 与 `web-build`，保证测到的就是 CI 的构建形态）。
+- CI desktop job 的 Linux 分支在 `cargo test` 之后装 `cargo-llvm-cov` 并跑同一条命令；
+  `desktop-coverage.log` 的 `TOTAL` 行进 step summary，日志进 artifact。Windows 分支仍只编译。
+- `AGENTS.md` / `README.md` 同步命令与口径；web / scripts / e2e 三道 v8 门继续四项 100%。
+
+验证：`make desktop-coverage` 退出码 0（`TOTAL` 行 88.55%）；把阈值临时改成 99 后同一命令退出码 1
+（确认是闸门而不是打印报告）；`ci.yml` 经 yaml 解析，desktop job 13 步新增的 coverage 步骤在
+`cargo test` 之后、Windows 分支仍只编译。
+
+棘轮规则：**只上调不下调**。补进新的可测路径后把 88 往上抬，而不是让不可达分支把阈值拉低。
