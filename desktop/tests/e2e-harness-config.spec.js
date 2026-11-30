@@ -370,8 +370,18 @@ describe('preflight desktop prerequisites', () => {
     const edge = result.checks.find((c) => c.name === 'msedgedriver')
     expect(edge.ok).toBe(true)
 
-    const missing = await preflight({ ...cfg, nativeDriver: '' }, 'http://127.0.0.1:1')
-    expect(missing.checks.find((c) => c.name === 'msedgedriver').detail).toContain('E2E_NATIVE_DRIVER')
+    // CI images can ship msedgedriver on PATH; isolate the lookup so the
+    // "not on PATH" hint is asserted instead of an incidental driver path.
+    const emptyPath = path.join(tmp, 'no-msedge-path')
+    fs.mkdirSync(emptyPath, { recursive: true })
+    const savedPath = process.env.PATH
+    process.env.PATH = emptyPath
+    try {
+      const missing = await preflight({ ...cfg, nativeDriver: '' }, 'http://127.0.0.1:1')
+      expect(missing.checks.find((c) => c.name === 'msedgedriver').detail).toContain('E2E_NATIVE_DRIVER')
+    } finally {
+      process.env.PATH = savedPath
+    }
   })
 
   it('refuses a platform tauri-driver cannot drive directly', async () => {
