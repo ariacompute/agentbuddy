@@ -45,6 +45,10 @@ impl Clients {
 fn build_client(accept_invalid_certs: bool, jar: Arc<Jar>) -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .cookie_provider(jar)
+        // Keep the bridge and the connection probe on the same path: both dial
+        // the configured server directly instead of inheriting HTTP(S)_PROXY
+        // from the host process (which breaks loopback servers on CI).
+        .no_proxy()
         // SSE streams stay open for as long as the task runs, so there is no
         // overall request timeout; only the handshake is bounded.
         .connect_timeout(CONNECT_TIMEOUT)

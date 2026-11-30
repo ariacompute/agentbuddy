@@ -294,7 +294,8 @@ mod tests {
     }
 
     fn client(base: &str, credential: Credential) -> NodeClient {
-        NodeClient::new(reqwest::Client::new(), base, "node-1", credential)
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        NodeClient::new(http, base, "node-1", credential)
     }
 
     #[tokio::test]

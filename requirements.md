@@ -38,7 +38,7 @@
 | 编号 | 需求 |
 |---|---|
 | F1.1 | 桌面壳内置连接页：服务端地址、忽略自签名证书开关、语言（13 语）、连接测试 |
-| F1.2 | 连接测试探测 `{base}/healthz`，15s 超时，失败返回 `empty/invalid/timeout/certificate/unreachable/unexpected` |
+| F1.2 | 连接测试直连探测 `{base}/healthz`（不继承宿主进程的 `HTTP(S)_PROXY`），15s 超时；任意 HTTP 状态码均视为地址可达，传输失败返回 `empty/invalid/timeout/certificate/unreachable/unexpected` |
 | F1.3 | 登录/注册/OAuth（提供方由 `GET /api/auth/config` 决定，无凭据的提供方不渲染） |
 | F1.4 | 会话为 agenthub 的 HttpOnly Cookie；前端所有请求 `credentials: 'include'` |
 | F1.5 | 路由守卫：`/login` 之外均需登录，未登录带 `?next=` 回跳；**不做权限重定向**——权限由服务端 403 表达，前端就地提示。工作台路由是 `/`，没有 `/workspace` |

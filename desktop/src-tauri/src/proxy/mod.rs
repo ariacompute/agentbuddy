@@ -290,6 +290,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn upstream_clients_ignore_environment_proxies() {
+        // All upstream clients dial the server the user configured. Without `no_proxy()`,
+        // a runner with HTTP(S)_PROXY set and no usable NO_PROXY routes even a
+        // loopback healthz probe through that proxy, reporting a false failure.
+        for (name, src, marker) in [
+            ("shell.rs", include_str!("shell.rs"), "async fn test_connection"),
+            ("forward.rs", include_str!("forward.rs"), "fn build_client"),
+            ("../executor/mod.rs", include_str!("../executor/mod.rs"), "fn http_client"),
+        ] {
+            let body = src.split(marker).nth(1).unwrap_or_else(|| panic!("{name}: no {marker}"));
+            let body = body.split("\n}\n").next().unwrap_or(body);
+            assert!(body.contains(".no_proxy()"), "{name} must not inherit HTTP(S)_PROXY");
+        }
+    }
+
+    #[test]
     fn forwards_the_prefixes_the_workbench_uses() {
         for path in [
             "/api/resources",
@@ -374,6 +390,16 @@ mod tests {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let pid = std::process::id();
         format!("{}-{}", pid, NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Every test client talks to a loopback socket. Inheriting HTTP(S)_PROXY
+    /// would send those requests elsewhere on hosts that do not set NO_PROXY.
+    fn loopback_client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    async fn get(url: String) -> reqwest::Response {
+        loopback_client().get(url).send().await.unwrap()
     }
 
     /// A state with admission control switched on. `start_inner` can only build
@@ -577,7 +603,7 @@ mod tests {
     #[tokio::test]
     async fn serves_the_connection_page_until_a_server_is_configured() {
         let proxy = proxy_with(AppConfig::default()).await;
-        let resp = reqwest::get(format!("{}/", proxy.url)).await.unwrap();
+        let resp = get(format!("{}/", proxy.url)).await;
         assert_eq!(resp.status(), 200);
         let body = resp.text().await.unwrap();
         // The Rust copy is injected, so the page has no strings of its own.
@@ -588,7 +614,7 @@ mod tests {
     #[tokio::test]
     async fn about_page_version_matches_the_login_stamp() {
         let proxy = proxy_with(AppConfig::default()).await;
-        let resp = reqwest::get(format!("{}/__shell/about", proxy.url)).await.unwrap();
+        let resp = get(format!("{}/__shell/about", proxy.url)).await;
         assert_eq!(resp.status(), 200);
         let body = resp.text().await.unwrap();
         // The about page reuses the same stamp the login screen renders.
@@ -603,7 +629,7 @@ mod tests {
     #[tokio::test]
     async fn refuses_api_calls_while_unconfigured() {
         let proxy = proxy_with(AppConfig::default()).await;
-        let resp = reqwest::get(format!("{}/api/resources", proxy.url)).await.unwrap();
+        let resp = get(format!("{}/api/resources", proxy.url)).await;
         assert_eq!(resp.status(), 503);
         let body: serde_json::Value = resp.json().await.unwrap();
         assert_eq!(body["code"], "server_not_configured");
@@ -614,7 +640,7 @@ mod tests {
         let server = spawn_server().await;
         let proxy = proxy_with(AppConfig { server_url: server.clone(), ..Default::default() }).await;
 
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let resp = client.get(format!("{}/api/me", proxy.url)).send().await.unwrap();
         assert_eq!(resp.status(), 200);
         let cookies: Vec<String> = resp
@@ -637,7 +663,7 @@ mod tests {
         let (server, gate) = spawn_gated_stream().await;
         let proxy = proxy_with(AppConfig { server_url: server, ..Default::default() }).await;
 
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let mut resp =
             client.get(format!("{}/api/tasks/1/events", proxy.url)).send().await.unwrap();
         assert_eq!(resp.status(), 200);
@@ -675,7 +701,7 @@ mod tests {
         }
         let proxy = proxy_with(AppConfig { server_url: "http://127.0.0.1:1".into(), ..Default::default() })
             .await;
-        let resp = reqwest::get(format!("{}/trace", proxy.url)).await.unwrap();
+        let resp = get(format!("{}/trace", proxy.url)).await;
         assert_eq!(resp.status(), 200);
         let body = resp.text().await.unwrap();
         assert!(body.contains("<div id=\"app\""), "the console shell did not come back");
@@ -700,7 +726,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let client = reqwest::Client::new();
+        let client = loopback_client();
 
         let saved: serde_json::Value = client
             .post(format!("{}/__shell/config", proxy.url))
@@ -747,7 +773,7 @@ mod tests {
         // Notifications are on by default, so the test has to turn them off: a
         // default config would take the `no_app` branch instead.
         let proxy = proxy_with(AppConfig { notify_enabled: false, ..AppConfig::default() }).await;
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let resp: serde_json::Value = client
             .post(format!("{}/__shell/notify", proxy.url))
             .json(&serde_json::json!({ "title": "Done", "body": "Task complete" }))
@@ -772,7 +798,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let saved: serde_json::Value = client
             .post(format!("{}/__shell/config", proxy.url))
             .json(&serde_json::json!({ "notify_quiet_minutes": 5000 }))
@@ -791,7 +817,7 @@ mod tests {
     #[tokio::test]
     async fn connection_test_rejects_an_empty_url() {
         let proxy = proxy_with(AppConfig::default()).await;
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let resp: serde_json::Value = client
             .post(format!("{}/__shell/test", proxy.url))
             .json(&serde_json::json!({ "server_url": "" }))
@@ -854,7 +880,7 @@ mod tests {
 
         // First launch: log in (sets the cookie) and let it persist to disk.
         let proxy1 = start_inner(config(), store.clone(), None).await.unwrap();
-        let client = reqwest::Client::new();
+        let client = loopback_client();
         let first = client
             .get(format!("{}/api/login", proxy1.url))
             .send()
@@ -946,6 +972,7 @@ mod tests {
         let (url, gate) =
             spawn_gated_proxy(AppConfig { server_url: server, ..AppConfig::default() }).await;
         let client = reqwest::Client::builder()
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
@@ -1026,7 +1053,7 @@ mod tests {
         let bind = ProxyError::Bind(std::io::Error::other("busy"));
         assert!(bind.to_string().contains("cannot listen"));
         // A URL reqwest cannot parse is enough to produce a real Client error.
-        let client = reqwest::Client::new().get("not a url").build().unwrap_err();
+        let client = loopback_client().get("not a url").build().unwrap_err();
         assert!(ProxyError::Client(client).to_string().contains("forwarding client"));
     }
 

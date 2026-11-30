@@ -53,6 +53,8 @@ interconnection platform.
 
 - Connect to any agenthub server by URL. The session lives in an HttpOnly cookie
   and is reused by the loopback proxy, so the workbench just talks same-origin.
+  Both the connection probe and the bridge dial that URL directly; they do not
+  inherit `HTTP(S)_PROXY` from the host process.
 - Agents, threads (single or multi-select delete with a confirmation, a localised
   back link from every thread to the list, and a confirmed "clear all messages"
   action that keeps the thread and its tasks, in all 13 languages),

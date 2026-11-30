@@ -221,6 +221,9 @@ impl Executor {
         // a shim that redirects is a misconfiguration, not a hint.
         reqwest::Client::builder()
             .danger_accept_invalid_certs(config.accept_invalid_certs)
+            // The configured server is the only upstream; never let a host's
+            // HTTP(S)_PROXY silently redirect node traffic or its health checks.
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(crate::proxy::CONNECT_TIMEOUT)
             .user_agent(format!("agentbuddy-desktop/{}", crate::VERSION))

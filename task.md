@@ -2339,3 +2339,38 @@ baseline 之下而不是 90，是因为剩下 758 行几乎全是 tray / app set
 `cargo test` 之后、Windows 分支仍只编译。
 
 棘轮规则：**只上调不下调**。补进新的可测路径后把 88 往上抬，而不是让不可达分支把阈值拉低。
+
+## M54 — 连接探测不再受宿主环境代理影响（bug fix，2026-11-30）
+
+Ubuntu 22.04 的 `cargo test` 里 `the_connection_probe_accepts_any_http_answer_from_healthz`
+偶发拿到 `ok:false` / `unexpected`：用例起的是本地 TCP 桩，但 `reqwest` 默认读取宿主进程的
+`HTTP(S)_PROXY` / `ALL_PROXY`。runner 上若没有可用的 `NO_PROXY`，探测与回环请求会被送去那台
+代理，地址正确也被误判成传输失败。本机用
+`env -u NO_PROXY -u no_proxy HTTP_PROXY=http://127.0.0.1:9 ...` 能稳定复现同一断言。
+
+### 1. 生产客户端直连配置的服务端
+
+- `proxy/shell.rs` 的 `test_connection` 显式 `.no_proxy()`：用户填的地址就是探测目标，
+  401 等任意 HTTP 回答仍照旧视为可达。
+- `proxy/forward.rs` 的 `build_client` 与 `executor/mod.rs` 的 `http_client` 同样加
+  `.no_proxy()`，让探测、环回转发、执行节点轮询走同一条路径。
+- `proxy/mod.rs` 新增源码守卫 `upstream_clients_ignore_environment_proxies`，三个生产客户端
+  任何一个漏掉 `.no_proxy()` 都会在 Rust 测试里红。
+
+### 2. 测试客户端也不吃宿主代理
+
+- `proxy/mod.rs` 的测试统一走 `loopback_client()` / 基于它的 `get()`，`executor/jobs.rs` 的
+  `client()` 也改成 `.no_proxy()` 的 client。这样整包套件在带代理、无 `NO_PROXY` 的 runner 上
+  依然测的是自己的回环 socket，而不是宿主的代理配置。
+
+### 3. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 复现命令（修复前） | 目标用例 `ok` 为 `false`，与 CI 报告一致 |
+| 同一命令（修复后） | 目标用例通过 |
+| `cd desktop/src-tauri && cargo test` | **286 用例全绿**（新增 1 条源码守卫） |
+| 显式设置 `HTTP(S)_PROXY` / `ALL_PROXY` 且清掉 `NO_PROXY` 后 `cargo test` | **286 用例全绿** |
+| `cargo llvm-cov --summary-only --fail-under-lines 88` | 退出码 0，行 **88.59%**（6651 中欠 759） |
+
+`README.md` / `README_cn.md`（连接能力与直连口径）、`requirements.md`（F1.2）、`AGENTS.md`（覆盖率实测值）同步更新。

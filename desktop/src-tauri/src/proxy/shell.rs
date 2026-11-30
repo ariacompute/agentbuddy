@@ -367,6 +367,10 @@ async fn test_connection(req: Request) -> Response {
     let insecure = payload.accept_invalid_certs.unwrap_or(false);
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(insecure)
+        // The configured server is dialed directly. Without this, a CI runner
+        // with HTTP(S)_PROXY set but no NO_PROXY sends the loopback probe to
+        // that proxy, so a perfectly reachable server reports a false failure.
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(crate::proxy::CONNECT_TIMEOUT)
         .timeout(PROBE_TIMEOUT)

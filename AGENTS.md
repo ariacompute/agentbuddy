@@ -299,7 +299,7 @@ desktop/
   里依赖 `index.html` / `theme-init.js` 的那几条用例（版本戳、客户端路由回落与**每响应** CSP nonce、
   缺文件 404、`assets/` 长缓存）会走「未构建则跳过」分支——绿，但什么也没证明。
   **Rust 覆盖率只钉行阈值 88%**（`make desktop-coverage` / CI desktop job 的
-  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.55%）：没有 exclude、没有
+  `cargo llvm-cov --summary-only --fail-under-lines 88`，当前实测 88.59%）：没有 exclude、没有
   `ignore`，失败就是退出码 1。这是 GUI 装配层（tray / app setup / updater / OS 凭据库）无法
   headless 执行下的诚实棘轮，补上来后**只上调不下调**；web / scripts / e2e 三道 v8 门仍是四项 100%。
   本机若 `cargo` 报 `untrusted mount point`（`~/.cargo/bin` 的 shim 起不来），直接调
