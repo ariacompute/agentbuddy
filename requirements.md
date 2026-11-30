@@ -148,7 +148,7 @@
 | F10.1 | 新增「新建/编辑 Agent」流程：名称、显示名、头衔、角色指令（system prompt）、MBTI 人格模板（16 型 + 互动测验）、头像 | OpenDots Dots、Octop 专家 + MBTI、Velozity AI Workforce |
 | F10.2 | 角色数据持久化于 `registry.Entry.persona`（013 已加 `persona JSONB` 列），结构为 `{role, instruction, mbti, avatar_ref, title}`，服务端 `normalizePersona` 统一 trim、长度截断、MBTI 只接受 16 型（不合规一律清空，不猜）；编辑表单五个字段全部可往返保存（`role` 曾在界面上缺席，导致保存时被覆盖为空，已补回） | — |
 | F10.3 | 客户端经 `POST/PUT /api/resources` 写入/更新角色字段；列表经 `GET /api/resources` 按 `kind` 分组展示 | — |
-| F10.4 | 工作台（F2）与 Threads（F3）按 persona 渲染 Agent 头像/头衔/人格标签，单色下以文本标签区分 | — |
+| F10.4 | 工作台（F2）与 Threads（F3）按 persona 渲染 Agent 头像/头衔/人格标签，单色下以文本标签区分；会话页把 `persona` 传给 `PersonaAvatar`（P3-7），头像按 `avatar_ref` 渲染 | — |
 
 ### F11 Agent 计算机 / Computer Use
 
@@ -157,7 +157,7 @@
 | F11.1 | 新增「Agent 计算机」视图：共享浏览器、Shell 终端、屏幕镜像三类面板 | OpenDots Dot Computers、openmuse Agent Computer、openbot Computer Use、Octop Browser AI+ / 远程桌面 |
 | F11.2 | 服务端经 adapter 承接：复用 `kind=cli`（Shell）/ `kind=mcp`（浏览器自动化），或新增 `/api/computers`（见 §4.1） | — |
 | F11.3 | **已落地（F17）**：computers 卡片创建时向服务端申请**真实执行环境租约**（回写 `provider` / `leaseId` / `nodeId` / `expiresAt`），删除先终止租约；浏览器自动化本身由服务端提供方承担，客户端只渲染、不引入子进程 | openbot `cua-driver`、Octop CDP 远程桌面 |
-| F11.4 | 人工接管：首版提供「接管」开关（仅 UI 态，不改变执行归属），真实接管待 `TODO(real)`——服务端尚未提供接管通道 | openmuse takeover console、OpenDots 人工接管 |
+| F11.4 | **已落地**：计算机卡片提供「接管 / 释放」开关，激活时显示「你已取得控制」与「仅界面状态」说明；状态只存在视图内，不调用任何端点，真实接管待 `TODO(real)`（服务端尚未提供接管通道） | openmuse takeover console、OpenDots 人工接管 |
 | F11.5 | **已落地**：计算机卡片区（`listComputers()`）与租约区并列——卡片显示类型/状态/绑定的 agent id/最近动作；删除前先 `getComputer(id)` 复核（列表可能已过期，避免误删刚被重新挂上的卡片），确认后 `deleteComputer(id)` 并重读列表；列表 503 说「已关闭」，其他错误内联显示原因 | — |
 
 ### F12 Agent 间协作与共享空间
@@ -165,8 +165,8 @@
 | 编号 | 需求 | 借鉴来源 |
 |---|---|---|
 | F12.1 | 增强 F3 Threads：同一会话内 Agent 可见彼此消息并协作；`@mention` 显式派活（F3.2 已有）或 Agent 按 `input-required` 自主认领 | openagents Workspace、openbot Shared Channels |
-| F12.2 | 共享文件：会话内上传/下载代码、文档、产物，落 `thread_assets`（复用 artifacts 机制） | openagents 共享文件 |
-| F12.3 | 共享浏览器动作可见：Agent 的计算机操作（F11）以消息类型回显于会话，全员可读 | openagents 共享浏览器 |
+| F12.2 | **已落地（客户端契约）**：会话输入区的回形针把文件上传到共享文件（`POST /api/files`），成功后把 `[[asset:<id>:<name>]]` 标记随消息正文持久化，会话内渲染为下载链接（`/api/files/{id}/content`），重载/重连后仍在。服务端尚无 `thread_assets` 表，引用随消息落 `thread_messages.body`；表落地后只需替换解析器 | openagents 共享文件 |
+| F12.3 | **已落地（渲染侧）**：`origin=browser`（或结构化 `BrowserAction`）的消息渲染为动作卡（动作 / URL / 状态），非 JSON 正文回落为纯文本；hub 适配器开始发送该 origin 即生效 | openagents 共享浏览器 |
 | F12.4 | Agent-to-Agent 消息：消息 `origin` 扩展为含 `agent:<id>` 来源标记（`thread_messages.origin` 015 已加列） | openbot Agent-to-Agent |
 
 ### F13 目标与主动调度
@@ -188,7 +188,7 @@
 | F14.1 | `kind=skill` 资源扩展：版本号、是否共享、依赖；客户端经 `GET/PUT /api/resources` 管理 | openbot Local Skills、Octop 自我进化 |
 | F14.2 | 技能自动蒸馏（规划）：将完成任务对话蒸馏为可复用技能，**首版仅记录触发点**，真实蒸馏标 `TODO(real)` | Octop 自我进化、openbot 自动蒸馏 |
 | F14.3 | per-agent 知识库（Company Brain）：`knowledge` 表存储向量/文本切片，检索经 mock RAG 返回确定性片段；真实嵌入/检索标 `TODO(real)` | Octop Company Brain、Velozity Company Brain |
-| F14.4 | 知识库与 persona 绑定（F10.2），在 Threads 委派时作为上下文注入 | — |
+| F14.4 | **已落地**：persona 编辑器新增 `knowledge_ref`（读 / 写 / 保存），agenthub `registry.Persona` 持久化该字段；Threads 委派时服务端按每个被提及 agent 的 `knowledge_ref` 读取 `knowledge` 片段并前置到该次运行的 prompt（仅上下文，不改写已存消息；语料缺失或不可读时静默跳过） | — |
 | F14.5 | **已落地**：独立知识库屏（`/knowledge`，侧栏有入口）——按 agent 过滤 `listKnowledge(agentId?)`，只读列出片段正文与来源引用；`feature_unavailable` 显示「该服务端功能已关闭」而不是空列表，其他错误显示原因 | — |
 
 ### F15 建议与富结果
@@ -196,7 +196,7 @@
 | 编号 | 需求 | 借鉴来源 |
 |---|---|---|
 | F15.1 | 富结果卡片：消息/产物以结构化卡片渲染（文本/文件/音频/浏览器截图/表单），复用 F4.2 artifacts 卡片 | OpenDots CopilotKit Cards、openmuse 内联卡片 |
-| F15.2 | 主动建议（Ideas）：基于会话上下文生成带**来源证据**的建议，用户可编辑/接受/驳回 | openmuse Ideas |
+| F15.2 | **已落地**：`SuggestionCard` 提供接受 / 编辑 / 驳回；接受把（可编辑的）正文作为普通消息发出，编辑在卡内完成，驳回仅本次访问隐藏；按钮在接受中禁用。服务端尚无建议存储与驳回端点，建议仍来自消息的 `Suggestion` 字段 | openmuse Ideas |
 | F15.3 | 建议以普通会话消息形态呈现（单色、文本标签），不引入额外浮层；证据以引用块展示 | — |
 
 ### F16 多用户 / 团队与云协作（服务端能力，客户端仅消费）

@@ -22,6 +22,7 @@ import {
   getSandbox, execSandbox, renewSandbox, terminateSandbox, refreshSandboxProviders,
   subscribeSandboxEvents,
   subscribeTaskEvents, subscribeThreadEvents, retryDelivery, batchGetResources,
+  uploadFile, fileContentUrl,
 } from '../src/lib/api.js'
 import { errorMessage } from '../src/lib/errors.js'
 
@@ -459,6 +460,270 @@ describe('ThreadView mentions and live frames', () => {
     handlers.agent({ ID: 'm2', AuthorType: 'agent', Body: 'agent reply' })
     await nextTick()
     expect(wrapper.text()).toContain('agent reply')
+  })
+})
+
+describe('ThreadView files, browser actions, ideas and persona', () => {
+  beforeEach(() => {
+    // The auto-mocked API keeps call history across tests in this file; these
+    // cases assert "not called", so each starts from zero.
+    vi.clearAllMocks()
+    fileContentUrl.mockReturnValue('/api/files/f1/content')
+  })
+
+  function mountThread(messages, agents = []) {
+    getThread.mockResolvedValue({ thread: { ID: '1', Title: 't' }, messages })
+    getWorkspace.mockResolvedValue({ agents })
+    const mounted = mountWith(ThreadView, { props: { id: '1' } })
+    useWorkbenchStore(mounted.pinia).agents = agents
+    return mounted
+  }
+
+  async function pickFile(wrapper, file) {
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+  }
+
+  it('uploads a picked file and posts the message that carries its marker (F12.2)', async () => {
+    uploadFile.mockResolvedValue({ id: 'f1', name: 'notes.txt' })
+    postThreadMessage.mockResolvedValue({
+      message: { ID: 'm9', AuthorType: 'user', AuthorName: 'Ada', Body: 'notes.txt [[asset:f1:notes.txt]]' },
+    })
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    const file = new File(['hi'], 'notes.txt', { type: 'text/plain' })
+    await pickFile(wrapper, file)
+
+    expect(uploadFile).toHaveBeenCalledWith(file)
+    expect(postThreadMessage).toHaveBeenCalledWith(
+      '1', 'notes.txt [[asset:f1:notes.txt]]', [],
+    )
+    const link = wrapper.find('.msg-body a')
+    expect(link.attributes('href')).toBe('/api/files/f1/content')
+    expect(link.attributes('download')).toBeDefined()
+    expect(link.text()).toContain('notes.txt')
+    wrapper.unmount()
+  })
+
+  it('keeps the upload error and posts nothing when the file is refused', async () => {
+    uploadFile.mockRejectedValue(Object.assign(new Error('too big'), { code: 'file_too_large' }))
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'big.bin'))
+
+    expect(postThreadMessage).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(errorMessage('file_too_large'))
+    wrapper.unmount()
+  })
+
+  it('reports a store that accepted the bytes but returned no row', async () => {
+    uploadFile.mockResolvedValue(null)
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'empty.bin'))
+
+    expect(postThreadMessage).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(errorMessage('file_store_error'))
+    wrapper.unmount()
+  })
+
+  it('reports a failed message post after a successful upload', async () => {
+    uploadFile.mockResolvedValue({ id: 'f2', name: 'x.txt' })
+    postThreadMessage.mockRejectedValue(Object.assign(new Error('nope'), { code: 'forbidden' }))
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'x.txt'))
+
+    expect(wrapper.text()).toContain(errorMessage('forbidden'))
+    wrapper.unmount()
+  })
+
+  it('does nothing when the picker is dismissed', async () => {
+    const { wrapper } = mountThread([])
+    await flushPromises()
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    expect(uploadFile).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens the hidden picker from the paperclip, but not while an upload runs', async () => {
+    const { wrapper } = mountThread([])
+    await flushPromises()
+    const input = wrapper.find('input[type="file"]')
+    const click = vi.spyOn(input.element, 'click').mockImplementation(() => {})
+
+    await wrapper.find('button[aria-label="Attach file"]').trigger('click')
+    expect(click).toHaveBeenCalledTimes(1)
+
+    wrapper.vm.uploading = true
+    wrapper.vm.pickAttach()
+    expect(click).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('falls back to the file name and then the id when the row omits a name', async () => {
+    postThreadMessage.mockResolvedValue({})
+    uploadFile.mockResolvedValueOnce({ id: 'f5' })
+    const { wrapper, pinia } = mountThread([])
+    useAuthStore(pinia).user = { displayName: 'Ada' }
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'fallback.txt'))
+    expect(postThreadMessage).toHaveBeenCalledWith(
+      '1', 'fallback.txt [[asset:f5:fallback.txt]]', [],
+    )
+    // A 201 without a row still gets a local echo, so the link is on screen.
+    expect(wrapper.find('.msg-body a').attributes('href')).toBe('/api/files/f1/content')
+    expect(wrapper.find('.msg-meta').text()).toContain('Ada')
+
+    // A signed-out row has no display name to echo; the empty string is fine.
+    useAuthStore(pinia).user = null
+    uploadFile.mockResolvedValueOnce({ id: 'f6' })
+    await pickFile(wrapper, new File(['x'], ''))
+    expect(postThreadMessage).toHaveBeenLastCalledWith('1', 'f6 [[asset:f6:f6]]', [])
+    wrapper.unmount()
+  })
+
+  it('surfaces a non-Error rejection verbatim', async () => {
+    uploadFile.mockRejectedValue('boom')
+    const { wrapper } = mountThread([])
+    await flushPromises()
+
+    await pickFile(wrapper, new File(['x'], 'x.bin'))
+
+    expect(wrapper.text()).toContain('boom')
+    wrapper.unmount()
+  })
+
+  it('ignores an acceptance with no text or while one is in flight', async () => {
+    const { wrapper } = mountThread([])
+    await flushPromises()
+    await wrapper.vm.acceptIdea({ ID: 's1' }, '')
+    wrapper.vm.acceptingIdea = 's2'
+    await wrapper.vm.acceptIdea({ ID: 's1' }, 'text')
+    expect(postThreadMessage).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('renders a browser-labelled turn as an action card (F12.3)', async () => {
+    const { wrapper } = mountThread([{
+      ID: 'm1', AuthorType: 'agent', AuthorName: 'scout', Origin: 'browser',
+      Body: JSON.stringify({ action: 'navigate', url: 'https://example.test', status: 'done' }),
+    }])
+    await flushPromises()
+
+    const card = wrapper.find('.browser-action')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('Browser action')
+    expect(card.text()).toContain('navigate')
+    expect(card.text()).toContain('https://example.test')
+    expect(card.text()).toContain('done')
+    wrapper.unmount()
+  })
+
+  it('accepts a suggestion as a normal turn and marks the card (F15.2)', async () => {
+    postThreadMessage.mockResolvedValue({
+      message: { ID: 'm5', AuthorType: 'user', AuthorName: 'Ada', Body: 'ship it' },
+    })
+    const { wrapper } = mountThread([{
+      ID: 'm4', AuthorType: 'agent', AuthorName: 'scout', Body: 'reply',
+      Suggestion: { title: 'Ship', body: 'ship it', evidence: ['e1'] },
+    }])
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Accept').trigger('click')
+    await flushPromises()
+
+    expect(postThreadMessage).toHaveBeenCalledWith('1', 'ship it', [])
+    expect(wrapper.text()).toContain('Accepted')
+    wrapper.unmount()
+  })
+
+  it('keeps the card and reports a refused acceptance', async () => {
+    postThreadMessage.mockRejectedValue(Object.assign(new Error('no'), { code: 'forbidden' }))
+    const { wrapper } = mountThread([{
+      ID: 'm4', AuthorType: 'agent', AuthorName: 'scout', Body: 'reply',
+      Suggestion: { title: 'Ship', body: 'ship it' },
+    }])
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Accept').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('forbidden'))
+    expect(wrapper.text()).not.toContain('Accepted')
+    wrapper.unmount()
+  })
+
+  it('localises an acceptance failure from a message or a bare reason', async () => {
+    const { wrapper } = mountThread([
+      { ID: 's1', AuthorType: 'agent', AuthorName: 'a', Body: 'x', Suggestion: { title: 'First', body: 'one' } },
+    ])
+    await flushPromises()
+
+    postThreadMessage.mockRejectedValueOnce(new Error('plain failure'))
+    await wrapper.vm.acceptIdea({ ID: 's1' }, 'one')
+    expect(wrapper.text()).toContain('plain failure')
+
+    postThreadMessage.mockRejectedValueOnce('raw reason')
+    await wrapper.vm.acceptIdea({ ID: 's1' }, 'one')
+    expect(wrapper.text()).toContain('raw reason')
+    wrapper.unmount()
+  })
+
+  it('labels an empty browser action and an unnamed attachment', async () => {
+    const { wrapper } = mountThread([
+      { ID: 'b1', AuthorType: 'agent', AuthorName: 'a', Origin: 'browser', Body: '' },
+      { ID: 'a1', AuthorType: 'user', AuthorName: 'Ada', Body: '[[asset:f7:]]' },
+    ])
+    await flushPromises()
+
+    expect(wrapper.find('.browser-action').text()).toContain('—')
+    expect(wrapper.find('.msg-body a').text()).toContain('f7')
+    wrapper.unmount()
+  })
+
+  it('dismisses a suggestion for this visit (F15.2)', async () => {
+    const { wrapper } = mountThread([
+      { ID: 's1', AuthorType: 'agent', AuthorName: 'a', Body: 'x', Suggestion: { title: 'First idea', body: 'one' } },
+      { ID: 's2', AuthorType: 'agent', AuthorName: 'a', Body: 'y', Suggestion: { title: 'Second idea', body: 'two' } },
+    ])
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Dismiss').trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).not.toContain('First idea')
+    expect(wrapper.text()).toContain('Second idea')
+    wrapper.unmount()
+  })
+
+  it('passes the agent persona to the avatar (P3-7)', async () => {
+    const { wrapper, pinia } = mountThread([{
+      ID: 'm1', AuthorType: 'agent', AuthorID: 'agent-1', ResourceID: 'agent-1',
+      AuthorName: 'scout', Body: 'here',
+    }], [{ id: 'agent-1', name: 'scout', persona: { avatar_ref: 'https://cdn.test/scout.png' } }])
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    const avatar = wrapper.find('.msg img')
+    expect(avatar.exists()).toBe(true)
+    expect(avatar.attributes('src')).toBe('https://cdn.test/scout.png')
+    // An entry with no persona, or no message at all, must not crash the row.
+    expect(wrapper.vm.personaFor(null)).toBeNull()
+    expect(wrapper.vm.personaFor({ ResourceID: 'agent-1' })).toEqual({ avatar_ref: 'https://cdn.test/scout.png' })
+    expect(wrapper.vm.personaFor({ ResourceID: 'agent-without-persona' })).toBeNull()
+    wrapper.unmount()
   })
 })
 
@@ -2852,6 +3117,7 @@ describe('PersonaEditor', () => {
     await wrapper.findAll('select')[1].setValue('INTJ')
     await wrapper.find('textarea').setValue('be exact')
     await wrapper.find('input[placeholder="ref://"]').setValue('ref://ada')
+    await wrapper.find('input[placeholder="kb://"]').setValue('kb://handbook')
 
     await wrapper.findAll('button').find((b) => /save/i.test(b.text())).trigger('click')
     await flushPromises()
@@ -2863,6 +3129,7 @@ describe('PersonaEditor', () => {
       persona: {
         tagline: 'Keeps the lights on',
         role: '', instruction: 'be exact', mbti: 'INTJ', avatar_ref: 'ref://ada', title: 'Dr Ada',
+        knowledge_ref: 'kb://handbook',
       },
     })
     // No half-typed state is left behind: saving returns to the read-out, which
@@ -2893,7 +3160,7 @@ describe('PersonaEditor', () => {
     expect(updateResource).toHaveBeenCalledWith('example-agent-google-adk-windows', {
       ...agent,
       display_name: 'Google ADK（Windows）',
-      persona: { role: '', instruction: '', mbti: '', avatar_ref: '', title: '' },
+      persona: { role: '', instruction: '', mbti: '', avatar_ref: '', title: '', knowledge_ref: '' },
     })
   })
 
@@ -3001,7 +3268,7 @@ describe('PersonaEditor', () => {
     finish({
       id: 'a1', name: 'A', kind: 'agent', display_name: 'Ada',
       persona: {
-        title: 'Lead', role: '', instruction: '', mbti: '', avatar_ref: '',
+        title: 'Lead', role: '', instruction: '', mbti: '', avatar_ref: '', knowledge_ref: '',
       },
     })
     await flushPromises()
@@ -3133,7 +3400,7 @@ describe('PersonaEditor', () => {
         id: 'a1', name: 'Agent', kind: 'agent', display_name: 'Ada',
         persona: {
           title: 'Lead', role: 'Research lead', mbti: 'INTJ',
-          instruction: 'be exact', avatar_ref: 'ref://ada',
+          instruction: 'be exact', avatar_ref: 'ref://ada', knowledge_ref: 'kb://handbook',
         },
       }],
     })
@@ -3144,12 +3411,12 @@ describe('PersonaEditor', () => {
     expect(wrapper.findAll('input[type="text"]')).toHaveLength(0)
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(values(wrapper)).toEqual([
-      'Ada', 'Lead', 'Research lead', 'INTJ', 'be exact', 'ref://ada',
+      'Ada', 'Lead', 'Research lead', 'INTJ', 'be exact', 'ref://ada', 'kb://handbook',
     ])
     // Read mode carries the same labels as the form, so it is localised too.
     expect(wrapper.findAll('.field > span').map((s) => s.text())).toEqual([
       'Agent Name', 'Display name', 'Job title', 'Role',
-      'Personality (MBTI)', 'Instructions', 'Avatar reference',
+      'Personality (MBTI)', 'Instructions', 'Avatar reference', 'Knowledge reference',
     ])
     // One action, and it is the way into edit mode.
     expect(wrapper.findAll('button')).toHaveLength(1)
@@ -3165,8 +3432,8 @@ describe('PersonaEditor', () => {
 
     // An empty field is a fact the operator needs to see: it stays as a dash
     // rather than vanishing from the read-out.
-    expect(values(wrapper)).toEqual(['—', '—', '—', '—', 'x', '—'])
-    expect(wrapper.findAll('.persona-value.is-empty')).toHaveLength(5)
+    expect(values(wrapper)).toEqual(['—', '—', '—', '—', 'x', '—', '—'])
+    expect(wrapper.findAll('.persona-value.is-empty')).toHaveLength(6)
   })
 
   it('discards the draft when Edit is cancelled', async () => {

@@ -315,7 +315,8 @@ provider catalogue grouped by isolation layer (container / user-space kernel / m
 process / platform / remote / off) with each backend's availability and the reason it is
 unavailable, a five-metric water level, lease cards with a countdown, and an audit drawer
 with a try-it runner. Everything is read from agenthub — the desktop never probes a runtime
-and never decides which backend is safe.
+and never decides which backend is safe. Each card also carries a **takeover** switch (F11.4):
+it is labelled UI-only and never calls an endpoint, because the hub has no control channel yet.
 
 ### 🔌 Serving as an execution node (optional, off by default)
 
@@ -348,7 +349,7 @@ the desktop enforces locally:
 | Computer use | Leased sandbox: docker (default), gVisor, Kata, bubblewrap, hosted runtime or a node you enrolled (F17) | OpenBot container | Playwright browser | Computer Use (cua) | Browser AI+ / remote desktop | Shared browser | Not public |
 | Human-in-loop | HITL park/resume (F4) | Approve & save/run | Review before send | Full access (preview) | Tool approval + PII redact | @mention / autonomous | Human + agent collab |
 | Scheduling | Trigger router: cron / thread / channel / manual → rules → batched assessor → ticket → worker (F13) | Background turns | Goals & tracking | Webhook routines | Natural-language cron | Channel pickup | Smart scheduling |
-| Skills / Knowledge | `kind=skill` + mock RAG (F14) | Auto-learn | — | Local skills | Company Brain | — | Company Brain |
+| Skills / Knowledge | `kind=skill` + mock RAG + persona knowledge binding (F14) | Auto-learn | — | Local skills | Company Brain | — | Company Brain |
 | Channels | Slack / Teams / Telegram / SMS (F6) | Slack | Gmail / Calendar | Desktop / Mobile | IM omnichannel | Workspace threads | Chat + voice cabins |
 | Voice | Record → transcribe → delegate (F8) | WebRTC calls | — | Mobile WebRTC | — | — | Voice / video cabins |
 | Execution isolation | Server-side leases; this desktop can also serve as a node (BYOM) | — | — | — | — | — | — |

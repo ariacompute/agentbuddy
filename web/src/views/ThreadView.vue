@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources } from '../lib/api.js'
+import { getThread, postThreadMessage, subscribeThreadEvents, dropRouterSubscription, listResources, uploadFile, fileContentUrl } from '../lib/api.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useCopy } from '../lib/use-copy.js'
@@ -12,7 +12,8 @@ import VoiceRecorder from '../components/VoiceRecorder.vue'
 import TaskCard from '../components/TaskCard.vue'
 import SuggestionCard from '../components/SuggestionCard.vue'
 import StateDot from '../components/StateDot.vue'
-import { Send, AtSign, ArrowLeft, Trash2 } from 'lucide-vue-next'
+import { Send, AtSign, ArrowLeft, Trash2, Paperclip } from 'lucide-vue-next'
+import { assetMarker, messageAssets, browserActionOf } from '../lib/thread-message.js'
 
 const props = defineProps({ id: { type: String, required: true } })
 const { t } = useCopy('thread')
@@ -44,6 +45,21 @@ const refreshTimers = new Set()
 let echoSeq = 0
 
 const relatedTasks = computed(() => workbench.tasks.filter((task) => task.contextId === props.id))
+
+// F15.2: suggestions stay in the conversation. A rejected one disappears for
+// this visit (there is no server-side dismissal store yet); an accepted one
+// stays with a chip so the reader can see it was acted on.
+const dismissedIdeas = ref(new Set())
+const acceptedIdeas = ref(new Set())
+const acceptingIdea = ref('')
+const ideas = computed(() => messages.value.filter(
+  (m) => m.Suggestion && !dismissedIdeas.value.has(m.ID),
+))
+
+// F12.2: the file picker behind the paperclip. `uploading` disables it while a
+// clip is in flight, exactly like the shared-files screen.
+const attachInput = ref(null)
+const uploading = ref(false)
 
 // The conversation's live status: sending the POST first, then why nothing came
 // back or which agent we are still waiting on. It renders under the newest
@@ -506,6 +522,85 @@ async function send() {
   }
 }
 
+/**
+ * F10.4 / P3-7: a message's agent, so the row can render its persona avatar
+ * rather than only initials. `ResourceID` is the agent on replies; a user row
+ * carries a user id, which simply finds nothing.
+ */
+function personaFor(msg) {
+  const id = msg?.ResourceID || msg?.AuthorID
+  if (!id) return null
+  // The registry entry is not the persona: the component reads its fields
+  // (avatar_ref) directly, so hand it the nested object.
+  return agentCatalog.value.find((agent) => agent.id === id)?.persona || null
+}
+
+function pickAttach() {
+  if (uploading.value) return
+  attachInput.value?.click()
+}
+
+async function onAttachPicked(event) {
+  const file = event.target?.files?.[0]
+  // Reset first: choosing the same file twice must still fire a change event.
+  if (event.target) event.target.value = ''
+  if (!file) return
+  uploading.value = true
+  error.value = ''
+  try {
+    const stored = await uploadFile(file)
+    // An empty 2xx body is a store that accepted the bytes but did not answer
+    // with the row; without an id there is nothing to link the message to.
+    if (!stored?.id) {
+      error.value = errorMessage('file_store_error')
+      return
+    }
+    // The marker is the attachment: it is stored with the message, so the link
+    // survives a reload and reaches the other participants. The readable name
+    // after it gives the row something to show without a second lookup.
+    const name = stored.name || file.name || stored.id
+    const body = `${name} ${assetMarker(stored.id, name)}`
+    const res = await postThreadMessage(props.id, body, [])
+    appendMessage(res?.message || {
+      ID: `local-asset-${(echoSeq += 1)}`,
+      AuthorType: 'user',
+      AuthorName: auth.user?.displayName || '',
+      Body: body,
+      CreatedAt: new Date().toISOString(),
+    })
+    subscribe()
+  } catch (e) {
+    error.value = errorMessage(e.code) || e.message || String(e)
+  } finally {
+    uploading.value = false
+  }
+}
+
+/**
+ * F15.2: accepting posts the (possibly edited) idea as a normal turn, so the
+ * agent answers it exactly like typed text. `acceptingIdea` is the card id:
+ * one acceptance at a time, and only that card shows as busy.
+ */
+async function acceptIdea(msg, text) {
+  if (!text || acceptingIdea.value) return
+  acceptingIdea.value = msg.ID
+  error.value = ''
+  try {
+    const res = await postThreadMessage(props.id, text, [])
+    appendMessage(res?.message)
+    acceptedIdeas.value = new Set([...acceptedIdeas.value, msg.ID])
+    subscribe()
+  } catch (e) {
+    error.value = errorMessage(e.code) || e.message || String(e)
+  } finally {
+    acceptingIdea.value = ''
+  }
+}
+
+function rejectIdea(msg) {
+  dismissedIdeas.value = new Set([...dismissedIdeas.value, msg.ID])
+}
+
 async function load() {
   const data = await getThread(props.id)
   thread.value = data.thread
@@ -550,19 +645,47 @@ onUnmounted(() => {
               class="msg"
               :class="msg.AuthorType === 'user' ? 'from-user' : 'from-agent'"
             >
-              <PersonaAvatar :name="msg.AuthorName || msg.AuthorID" :size="32" />
+              <PersonaAvatar :name="msg.AuthorName || msg.AuthorID" :persona="personaFor(msg)" :size="32" />
               <div>
                 <div class="msg-meta">
                   <span>{{ msg.AuthorName || msg.AuthorID }}</span>
                   <span v-if="msg.Origin && msg.Origin.startsWith('agent:')" class="chip chip-mono">agent</span>
                   <span>{{ formatTime(msg.CreatedAt) }}</span>
                 </div>
-                <div class="msg-body pre-wrap">
-                  <span v-if="msg.Body">{{ msg.Body }}</span>
+                <!-- F12.3: a browser-labelled turn reads as an action card, not
+                     as a JSON blob. Its body is still visible as plain text when
+                     the hub sent no structured shape. -->
+                <div v-if="browserActionOf(msg)" class="browser-action stack" style="gap:4px">
+                  <div class="row" style="gap:6px;flex-wrap:wrap">
+                    <span class="chip chip-mono">{{ t('browserAction') }}</span>
+                    <strong>{{ browserActionOf(msg).action || '—' }}</strong>
+                    <span v-if="browserActionOf(msg).status" class="chip">{{ browserActionOf(msg).status }}</span>
+                  </div>
+                  <code v-if="browserActionOf(msg).url" class="mono">{{ browserActionOf(msg).url }}</code>
+                </div>
+                <div v-else class="msg-body pre-wrap">
+                  <span v-if="messageAssets(msg.Body).text">{{ messageAssets(msg.Body).text }}</span>
                   <span v-else-if="pendingReply(msg)" class="msg-pending">
                     <StateDot state="working" :label="false" />
                     <span>{{ t('replying') }}</span>
                   </span>
+                  <!-- F12.2: the stored marker becomes a download link, so a
+                       file shared here is still there after a reload. -->
+                  <div
+                    v-if="messageAssets(msg.Body).assets.length"
+                    class="row"
+                    style="gap:6px;flex-wrap:wrap;margin-top:6px"
+                  >
+                    <a
+                      v-for="asset in messageAssets(msg.Body).assets"
+                      :key="asset.id"
+                      class="btn btn-ghost btn-sm"
+                      :href="fileContentUrl(asset.id)"
+                      download
+                    >
+                      {{ asset.name || asset.id }} · {{ t('download') }}
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -633,6 +756,15 @@ onUnmounted(() => {
             <button class="voice-btn" :aria-label="to('mentionTitle')" @click="addMentions">
               <AtSign :size="17" />
             </button>
+            <button
+              class="voice-btn"
+              :aria-label="t('attach')"
+              :disabled="uploading"
+              @click="pickAttach"
+            >
+              <Paperclip :size="17" />
+            </button>
+            <input ref="attachInput" class="files-input" type="file" @change="onAttachPicked" />
             <VoiceRecorder :thread-id="id" />
             <span class="spacer" />
             <span class="muted" style="font-size:12px">{{ t('mentionHint') }}</span>
@@ -645,8 +777,16 @@ onUnmounted(() => {
 
       <div class="thread-side">
         <h3 class="card-title">{{ th('suggestionTitle') }}</h3>
-        <div v-if="messages.filter(m => m.Suggestion).length === 0" class="muted" style="font-size:12px">{{ t('tasksPanelEmpty') }}</div>
-        <SuggestionCard v-for="m in messages.filter(x => x.Suggestion)" :key="m.ID" :suggestion="m.Suggestion" />
+        <div v-if="ideas.length === 0" class="muted" style="font-size:12px">{{ t('tasksPanelEmpty') }}</div>
+        <SuggestionCard
+          v-for="m in ideas"
+          :key="m.ID"
+          :suggestion="m.Suggestion"
+          :busy="acceptingIdea === m.ID"
+          :accepted="acceptedIdeas.has(m.ID)"
+          @accept="(text) => acceptIdea(m, text)"
+          @reject="rejectIdea(m)"
+        />
 
         <h3 class="card-title" style="margin-top:16px">{{ t('tasksPanel') }}</h3>
         <div v-if="relatedTasks.length === 0" class="muted" style="font-size:12px">{{ t('tasksPanelEmpty') }}</div>

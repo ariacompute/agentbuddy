@@ -15,7 +15,7 @@ const saved = ref(false)
 // step, so the operator never edits a live persona by accident.
 const editing = ref(false)
 
-const form = ref({ display_name: '', role: '', instruction: '', mbti: '', avatar_ref: '', title: '' })
+const form = ref({ display_name: '', role: '', instruction: '', mbti: '', avatar_ref: '', title: '', knowledge_ref: '' })
 
 const selected = computed(() => agents.value.find((a) => a.id === selectedId.value) || null)
 
@@ -28,6 +28,7 @@ const READ_FIELDS = [
   { key: 'mbti', label: 'personaMbti' },
   { key: 'instruction', label: 'personaInstruction' },
   { key: 'avatar_ref', label: 'personaAvatar' },
+  { key: 'knowledge_ref', label: 'personaKnowledge' },
 ]
 
 async function load() {
@@ -60,6 +61,7 @@ function loadForm(agent) {
     mbti: p.mbti || '',
     avatar_ref: p.avatar_ref || '',
     title: p.title || '',
+    knowledge_ref: p.knowledge_ref || '',
   }
 }
 
@@ -177,6 +179,11 @@ onMounted(load)
         <label class="field">
           <span>{{ t('personaAvatar') }}</span>
           <input v-model="form.avatar_ref" type="text" placeholder="ref://" />
+        </label>
+        <label class="field">
+          <span>{{ t('personaKnowledge') }}</span>
+          <input v-model="form.knowledge_ref" type="text" placeholder="kb://" />
+          <span class="muted" style="font-size:11px">{{ t('personaKnowledgeHint') }}</span>
         </label>
         <div class="row" style="gap:8px">
           <button class="btn btn-sm" :disabled="saving || !selected" @click="save">{{ saving ? t('personaSaving') : t('personaSave') }}</button>

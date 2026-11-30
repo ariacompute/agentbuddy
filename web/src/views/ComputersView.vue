@@ -55,6 +55,19 @@ const computersError = ref('')
 const pendingDeleteCard = ref(null)
 const deletingCard = ref('')
 
+// F11.4: a first-version takeover switch. It is deliberately UI-only - the hub
+// has no control channel yet - so the state lives on this screen and is never
+// sent anywhere. The hint next to an active card says exactly that.
+const takenOver = ref(new Set())
+const isTakenOver = (id) => takenOver.value.has(id)
+
+function toggleTakeover(id) {
+  const next = new Set(takenOver.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  takenOver.value = next
+}
+
 // The countdown is the only thing that changes without a request, so a 30s tick
 // re-renders it and nothing else. It stops with the screen.
 const now = ref(Date.now())
@@ -395,7 +408,14 @@ onBeforeUnmount(() => {
             <span>{{ t('computerAttach') }}</span>
             <code class="mono">{{ card.lastAction || '—' }}</code>
           </div>
+          <div v-if="isTakenOver(card.id)" class="stack" style="gap:2px">
+            <span class="chip chip-on">{{ t('computerTakeoverOn') }}</span>
+            <span class="muted" style="font-size:11px">{{ t('computerTakeoverHint') }}</span>
+          </div>
           <div class="row" style="gap:8px">
+            <button class="btn btn-ghost btn-sm" @click="toggleTakeover(card.id)">
+              {{ isTakenOver(card.id) ? t('computerRelease') : t('computerTakeover') }}
+            </button>
             <button
               class="btn btn-ghost btn-sm"
               :disabled="deletingCard === card.id"

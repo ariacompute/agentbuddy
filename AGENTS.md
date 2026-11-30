@@ -102,8 +102,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（38 个 spec、**1046** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（13258 条语句、2410 个分支、517 个函数、13258 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（39 个 spec、**1090** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（13680 条语句、2532 个分支、542 个函数、13680 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，

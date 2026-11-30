@@ -100,19 +100,92 @@ describe('PersonaAvatar', () => {
 })
 
 describe('SuggestionCard', () => {
+  const card = (suggestion = { title: 'T', confidence: 0.42, body: 'B', evidence: ['e1', 'e2'] }, extra = {}) =>
+    mountWith(SuggestionCard, { props: { suggestion, ...extra } })
+
   it('renders title, confidence, body and evidence', () => {
-    const { wrapper } = mountWith(SuggestionCard, {
-      props: {
-        suggestion: {
-          title: 'T', confidence: 0.42, body: 'B',
-          evidence: ['e1', 'e2'],
-        },
-      },
-    })
+    const { wrapper } = card()
     expect(wrapper.text()).toContain('T')
     expect(wrapper.text()).toContain('42%')
     expect(wrapper.text()).toContain('B')
     expect(wrapper.findAll('li').length).toBe(2)
+  })
+
+  it('offers accept, edit and dismiss (F15.2)', () => {
+    const { wrapper } = card()
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).toEqual(['Accept', 'Edit', 'Dismiss'])
+  })
+
+  it('accepts the body as the instruction', async () => {
+    const { wrapper } = card()
+    await wrapper.findAll('button')[0].trigger('click')
+    expect(wrapper.emitted('accept')).toEqual([['B']])
+  })
+
+  it('falls back to the title when there is no body', async () => {
+    const { wrapper } = card({ title: 'Try the export' })
+    await wrapper.findAll('button')[0].trigger('click')
+    expect(wrapper.emitted('accept')).toEqual([['Try the export']])
+  })
+
+  it('sends nothing when the suggestion has neither body nor title', async () => {
+    const { wrapper } = card({})
+    await wrapper.findAll('button')[0].trigger('click')
+    expect(wrapper.emitted('accept')).toBeUndefined()
+  })
+
+  it('edits before accepting and emits the edited text', async () => {
+    const { wrapper } = card()
+    await wrapper.findAll('button')[1].trigger('click')
+    const textarea = wrapper.find('textarea')
+    expect(textarea.element.value).toBe('B')
+    await textarea.setValue('  refined  ')
+    await wrapper.findAll('button')[0].trigger('click')
+    expect(wrapper.emitted('accept')).toEqual([['refined']])
+    // Saving leaves edit mode: the next click is a normal accept again.
+    expect(wrapper.find('textarea').exists()).toBe(false)
+  })
+
+  it('refuses to save an emptied draft', async () => {
+    const { wrapper } = card()
+    await wrapper.findAll('button')[1].trigger('click')
+    await wrapper.find('textarea').setValue('   ')
+    const save = wrapper.findAll('button')[0]
+    expect(save.attributes('disabled')).toBeDefined()
+    // The disabled button cannot be clicked, so drive the handler directly: the
+    // guard is still part of the contract.
+    wrapper.vm.confirmEdit()
+    expect(wrapper.emitted('accept')).toBeUndefined()
+  })
+
+  it('cancels an edit without touching the suggestion', async () => {
+    const { wrapper } = card()
+    await wrapper.findAll('button')[1].trigger('click')
+    await wrapper.find('textarea').setValue('draft')
+    await wrapper.findAll('button')[1].trigger('click')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.emitted('accept')).toBeUndefined()
+    expect(wrapper.text()).toContain('B')
+  })
+
+  it('dismisses through the caller', async () => {
+    const { wrapper } = card()
+    await wrapper.findAll('button')[2].trigger('click')
+    expect(wrapper.emitted('reject')).toHaveLength(1)
+  })
+
+  it('shows an accepted suggestion without actions', () => {
+    const { wrapper } = card(undefined, { accepted: true })
+    expect(wrapper.text()).toContain('Accepted')
+    expect(wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  it('disables every action while the caller is busy', () => {
+    const { wrapper } = card(undefined, { busy: true })
+    for (const button of wrapper.findAll('button')) {
+      expect(button.attributes('disabled')).toBeDefined()
+    }
   })
 })
 

@@ -2455,3 +2455,43 @@ M54 上线后 CI（run 46351197358，`d83815a`）仍是同一条断言失败，�
 
 本机 PID 1 是 systemd，会回收孤儿进程，因此 §2.2 的僵尸场景无法在本地复现；
 用例的 stat 解析已用固定文本覆盖，`/proc` 路径的判据在代码与用例中均已钉住。
+
+## M57 — §3.1 剩余 5 个缺失功能 + P3-7
+
+在 M56 收口评估 §8 的 1–14 之后，补完 §3.1「完全缺失」里剩下的 5 条（F11.4 / F12.2 /
+F12.3 / F14.4 / F15.2）与会话页未传 `:persona` 的 P3-7。服务端只增加 `Persona.knowledge_ref`
+与委派时的知识注入，其余全部落在现有契约上，不新增 `/api` 路由、不新增权限码、不新增迁移。
+
+### 1. 改动
+
+- **F11.4 接管开关**：`ComputersView` 每张卡片增加「接管 / 释放」；激活时显示
+  `computerTakeoverOn` 与 `computerTakeoverHint`（“UI only — the hub has no takeover channel
+  yet”）。状态是视图内的 `Set`，不调用任何端点；新增 2 个 hub 文案键 × 13 语。
+- **F12.2 会话内共享文件**：`ThreadView` 输入区加回形针与隐藏 file input，`uploadFile()`
+  成功后以 `[[asset:<id>:<uri-encoded name>]]` 标记随 `postThreadMessage()` 持久化；
+  `lib/thread-message.js` 解析标记，会话内渲染为 `/api/files/{id}/content` 下载链接。
+  标记随消息落 `thread_messages.body`（agenthub 暂无 `thread_assets` 表），因此刷新、
+  重连与换设备都能看到；空 2xx、上传失败、发消息失败三条异常路径分别本地化。
+- **F12.3 浏览器动作消息**：`origin=browser`（或结构化 `BrowserAction`）渲染为动作卡，
+  显示动作 / URL / 状态；非 JSON 正文回落为原文，JSON 缺少动作时同样回落，空正文显示 `—`。
+- **F14.4 persona 知识绑定**：`PersonaEditor` 增加 `knowledge_ref` 读 / 写 / 保存；
+  agenthub `registry.Persona` 增加同名字段（`omitempty`，normalize 时 trim/cap，整体为空归 nil），
+  `handlePostThreadMessage` 在委派前按被提及 agent 的 `knowledge_ref` 读取 `knowledge` 片段，
+  前置到**本次运行**的 prompt；会话里存的消息保持原文。语料不可读 / 为空时静默跳过，发送照常。
+- **F15.2 建议可操作**：`SuggestionCard` 增加接受 / 编辑 / 驳回与 busy/accepted 态；接受把
+  可编辑正文作为普通消息发出，编辑在卡内完成，驳回仅本次访问隐藏（服务端无驳回端点）。
+  新增 10 个 thread 文案键 × 13 语。
+- **P3-7 / F10.4**：会话消息把 `personaFor(msg)` 的**嵌套 persona**（而非 registry entry）
+  传给 `PersonaAvatar`，`avatar_ref` 头像在会话中真正渲染。
+
+### 2. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **39 spec / 1090 用例全绿**（新增 `thread-message.spec.js` 及组件/视图用例） |
+| `cd web && bun run test:coverage` | 四项 **100%**（13680 语句、2532 分支、542 函数、13680 行） |
+| `cd agenthub && go build ./...` | 通过 |
+| `cd agenthub && go vet ./internal/handlers/ ./internal/registry/` | 通过 |
+| `cd agenthub && go test ./internal/...` | 全部包通过（registry / handlers 含新增 knowledge_ref 与注入用例） |
+
+桌面外壳与发布脚本未改动，M56 的 cargo / scripts / e2e 结果仍然适用。

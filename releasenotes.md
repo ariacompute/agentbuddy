@@ -133,6 +133,16 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   page-size change restarts at page one, unmounting drops a pending search, and the
   skill manuals are their own unwindowed read — a mixed page holding no skill is
   not "no skills registered".
+- **Conversation extras** (F11.4 / F12.2 / F12.3 / F14.4 / F15.2): a computer card
+  carries a takeover switch that says it is UI-only and never calls an endpoint;
+  the thread composer uploads a file to the shared-files store and keeps it as an
+  `[[asset:id:name]]` marker in the message body, rendered as a download link so
+  it survives reloads while the server has no `thread_assets` table; a message
+  whose `origin` is `browser` renders as an action card; a suggestion can be
+  edited, accepted (posted as a normal turn) or dismissed; and the persona editor
+  exposes `knowledge_ref`, which the hub reads as reference context for that
+  agent's delegated runs. Reply rows also receive the agent's persona, so an
+  `avatar_ref` image finally renders in the conversation (P3-7).
 - **Agents named, not numbered**: a task row used to print the raw `resourceId`.
   The task list now resolves the ids it can see in one `POST /api/resources/batch`
   (deduped, capped at the server's 100). Ids the registry cannot answer for, and a
@@ -315,10 +325,10 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **38 spec files, 1046 cases**, all offline.
+  handler). **39 spec files, 1090 cases**, all offline.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (13258 statements, 2410 branches, 517 functions,
-  13258 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (13680 statements, 2532 branches, 542 functions,
+  13680 lines). No defensive arm is left untested and no file is excluded from the
   report.
 - **Assertions wait for effects, not for a tick.** One `flushPromises` after a
   click is a race the moment the machine is busy: the click's promise chain can

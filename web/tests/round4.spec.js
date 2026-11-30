@@ -208,6 +208,27 @@ describe('ComputersView cards', () => {
     expect(listComputers).toHaveBeenCalledTimes(2)
   })
 
+  it('toggles the UI-only takeover switch without calling the server (F11.4)', async () => {
+    listComputers.mockResolvedValue([
+      { id: 'comp-4', kind: 'browser', status: 'active', agentId: 'a4' },
+    ])
+    const { wrapper } = mountWith(ComputersView)
+    await flushPromises()
+
+    const takeover = () => wrapper.findAll('button').find((b) => /take over|release/i.test(b.text()))
+    await takeover().trigger('click')
+    expect(wrapper.text()).toContain('You have control')
+    expect(wrapper.text()).toContain('UI only')
+    expect(takeover().text()).toBe('Release')
+    // The state lives on this screen: no endpoint is involved yet.
+    expect(getComputer).not.toHaveBeenCalled()
+    expect(deleteComputer).not.toHaveBeenCalled()
+
+    await takeover().trigger('click')
+    expect(wrapper.text()).not.toContain('You have control')
+    expect(takeover().text()).toBe('Take over')
+  })
+
   it('treats a computer the server cannot see as already gone', async () => {
     // The delete answers 404 for a card nobody holds, so the card goes away and
     // the operator is not told that a deletion they already achieved failed.
