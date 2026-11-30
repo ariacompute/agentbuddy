@@ -10,7 +10,7 @@
   "components": [
     { "id": "user", "type": "external", "label": "User", "sublabel": "Desktop user", "pos": [40, 300], "size": [130, 64] },
     { "id": "keyring", "type": "security", "label": "OS Keychain", "sublabel": "Session cookie", "pos": [250, 140], "size": [130, 64] },
-    { "id": "workbench", "type": "frontend", "label": "Vue 3 Workbench", "sublabel": "15 screens / 13 locales", "pos": [250, 300], "size": [130, 64] },
+    { "id": "workbench", "type": "frontend", "label": "Vue 3 Workbench", "sublabel": "16 screens / 13 locales", "pos": [250, 300], "size": [130, 64] },
     { "id": "notifier", "type": "messagebus", "label": "Notifications", "sublabel": "Tray unread badge", "pos": [250, 450], "size": [130, 64] },
     { "id": "proxy", "type": "security", "label": "Loopback Proxy", "sublabel": "127.0.0.1 random port", "pos": [460, 300], "size": [130, 64] },
     { "id": "byom", "type": "backend", "label": "Executor (BYOM)", "sublabel": "Optional, off by default", "pos": [460, 450], "size": [130, 64] },

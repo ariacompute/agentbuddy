@@ -10,7 +10,7 @@
   "components": [
     { "id": "user", "type": "external", "label": "用户", "sublabel": "桌面使用者", "pos": [40, 300], "size": [130, 64] },
     { "id": "keyring", "type": "security", "label": "系统凭据库", "sublabel": "会话 Cookie", "pos": [250, 140], "size": [130, 64] },
-    { "id": "workbench", "type": "frontend", "label": "Vue 3 工作台", "sublabel": "15 屏 / 13 语", "pos": [250, 300], "size": [130, 64] },
+    { "id": "workbench", "type": "frontend", "label": "Vue 3 工作台", "sublabel": "16 屏 / 13 语", "pos": [250, 300], "size": [130, 64] },
     { "id": "notifier", "type": "messagebus", "label": "系统通知", "sublabel": "托盘未读角标", "pos": [250, 450], "size": [130, 64] },
     { "id": "proxy", "type": "security", "label": "环回代理", "sublabel": "127.0.0.1 随机端口", "pos": [460, 300], "size": [130, 64] },
     { "id": "byom", "type": "backend", "label": "执行节点 BYOM", "sublabel": "可选 · 默认关闭", "pos": [460, 450], "size": [130, 64] },

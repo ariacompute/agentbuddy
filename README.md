@@ -191,7 +191,7 @@ only — nothing leaves the machine:
 `desktop/e2e` drives the **real desktop client** with `tauri-driver` and the
 platform's WebDriver, asserting only what a user can see: elements, clicks,
 typed text and visible results. It covers the first-run connection page,
-sign-in, all 15 workbench screens, 13 languages with light/dark and RTL,
+sign-in, all 16 workbench screens, 13 languages with light/dark and RTL,
 notifications and the tray badge, single-instance recall, update checks, and
 the loopback proxy's admission control and forwarding. By default a local
 deterministic `node:http` stub stands in for the server; set
