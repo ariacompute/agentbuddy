@@ -318,7 +318,15 @@ add('GET', /^\/api\/resources$/, (s, ctx) => {
 })
 add('POST', /^\/api\/resources$/, (s, ctx) => {
   const body = jsonBody(ctx)
-  const row = { id: nextId(s, 'resource'), name: body.name || 'unnamed', kind: body.kind || 'custom', display_name: body.display_name || body.name || '', health: 'healthy', capabilities: [], persona: {} }
+  // agenthub refuses a create that repeats an id; answering 201 here would let
+  // the stub disagree with the real server about a refusal the console renders.
+  if (body.id && find(s.fixtures.resources, body.id)) {
+    return code(ERROR_CONTRACT.duplicate.code, ERROR_CONTRACT.duplicate.status)
+  }
+  // A client-supplied id is honoured, as agenthub's registry does; the console
+  // relies on that when it pre-generates one, and the duplicate refusal below
+  // is only meaningful if the row keeps the id it was given.
+  const row = { id: body.id || nextId(s, 'resource'), name: body.name || 'unnamed', kind: body.kind || 'custom', display_name: body.display_name || body.name || '', health: 'healthy', capabilities: [], persona: {} }
   s.fixtures.resources.push(row)
   return json({ id: row.id })
 })

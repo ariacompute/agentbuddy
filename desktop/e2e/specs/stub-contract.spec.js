@@ -125,6 +125,14 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     }
   })
 
+  it('refuses a create that repeats an id with the shared machine code', async () => {
+    const body = { id: 'e2e-contract-duplicate', kind: 'skill', name: 'e2e-contract-duplicate' }
+    expect((await post('/api/resources', body)).status).toBe(200)
+    const again = await post('/api/resources', body)
+    expect(again.status).toBe(ERROR_CONTRACT.duplicate.status)
+    expect((await again.json()).code).toBe(ERROR_CONTRACT.duplicate.code)
+  })
+
   it('replaces the whole record on PUT, so an omitted status stays omitted', async () => {
     const before = (await get('/api/resources/resource-1')).body
     const saved = await get('/api/resources/resource-1', {

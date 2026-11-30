@@ -105,4 +105,23 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       expect(answer.body?.code, `${method} /distribution code`).toBe(ERROR_CONTRACT.notFound.code)
     }
   })
+
+  it('refuses a create that repeats an id as resource_already_exists', async () => {
+    const again = await call('/api/resources', {
+      method: 'POST',
+      body: {
+        id: skillId,
+        kind: 'skill',
+        name: skillId,
+        version: '1.0.0',
+        health: 'healthy',
+        status: 'approved',
+        visibility: 'public',
+        namespace: 'default',
+      },
+    })
+    // Nothing is created, so afterAll still has exactly one row to delete.
+    expect(again.status, 'POST a duplicate id').toBe(ERROR_CONTRACT.duplicate.status)
+    expect(again.body?.code, 'POST a duplicate id code').toBe(ERROR_CONTRACT.duplicate.code)
+  })
 })

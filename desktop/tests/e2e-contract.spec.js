@@ -171,7 +171,7 @@ describe('desktop E2E driver contract', () => {
     const stubContract = readFileSync(join(specDir, 'stub-contract.spec.js'), 'utf8')
     const liveContract = readFileSync(join(specDir, 'cross-repo-contract.spec.js'), 'utf8')
     expect(routes).toContain("from '../contract/error-contract.mjs'")
-    for (const key of ['invalidKind', 'notFound']) {
+    for (const key of ['invalidKind', 'notFound', 'duplicate']) {
       expect(table).toContain(`${key}:`)
       expect(routes).toContain(`ERROR_CONTRACT.${key}`)
       expect(stubContract).toContain(`ERROR_CONTRACT.${key}`)

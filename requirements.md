@@ -382,6 +382,17 @@
 `sandbox_timeout`、`sandbox_node_offline`、`sandbox_lease_lost`、`sandbox_limit_reached`。
 外壳（F18）：`proxy_unauthorized`、`proxy_origin_refused` 由代理直接返回，不进错误码表与文案表。
 
+**码表对齐（M50）**：客户端 `CODE_KEYS` 现与 agenthub 的线上码表全量对齐，共 **131** 条 ——
+**127** 条来自 Go 常量 / `httputil.Code("…")` 字面量 / `internal/a2a` 的 `Msg*`（124 + 3），
+**2** 条只在中间件里以裸 JSON 写出（`rate_limited`、`csrf_origin_mismatch`），
+**2** 条是客户端兼容别名（`service_unavailable` 作测试里的「后端不可用」、`thread_not_found` 被批量删除
+读作「已经没了」，服务端都不发）。上一版漏掉的 **63** 条已补齐，覆盖账号与治理、备份与恢复、
+目录校验、派发与 A2A 拒绝、适配器失败和 `sandbox_not_found`；其中 62 条的 13 语文案集中在
+`copy/server-errors-copy.js`，由 `withCopy` 折进 `errors`（`resource_already_exists` 复用既有的
+`resourceExists`）。服务端写的 `resource_already_exists` 取代了旧表里从未存在的 `resource_exists`；
+另删掉 5 个服务端从未发出的码（`database_down` / `invalid_endpoint` / `registration_closed` /
+`resource_not_discoverable` / `threads_unavailable`）。
+
 **删除的幂等语义（F3 / F6 / F11 / F13 / F19）**：`DELETE` 不由服务端用状态码替客户端保证幂等——对调用方
 看不见的 id 一律回 404 并带对应的 `not_found`（会话）/ `channel_not_found` / `computer_not_found` /
 `schedule_not_found` / `file_not_found`。会话、通道、计算机、调度与文件各屏把该码读作「已经没了」：关掉确认框、
@@ -554,10 +565,10 @@
    包不完整（`unresolved` / `missing`）只提示、不禁用下发。
 52. 跨仓库错误契约（F20 / F18）：e2e stub 与真实 agenthub 对同一拒绝给同一状态码与机器码——
    非 agent 的 `GET/POST /api/resources/{id}/distribution` 回 400 `invalid_kind`，未知 / 不可见回
-   404 `not_found`；`desktop/e2e/contract/error-contract.mjs` 是唯一错误码表，stub 路由与
-   `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；`make e2e-contract` 在 stub 上跑
-   13 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、起 PostgreSQL 并以
-   `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
+   404 `not_found`，重复 id 的创建回 400 `resource_already_exists`；`desktop/e2e/contract/error-contract.mjs`
+   是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
+   `make e2e-contract` 在 stub 上跑 15 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、
+   起 PostgreSQL 并以 `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
 
 ## 7. 自动更新（F19）
 

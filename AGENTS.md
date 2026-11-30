@@ -83,6 +83,9 @@ desktop/
 - **无障碍**：触控目标 ≥44px；焦点环 2px + 2px offset；`prefers-reduced-motion: reduce` 下禁全部动效。
 - **错误**：store 只存 `error.code`；文案经 `errors.js` + `copy/errors-copy.js` 本地化。
   新增错误码须登记三处（服务端 `httputil.Code*`、前端 `CODE_KEYS`、`errors-copy.js` 13 语）。
+  `CODE_KEYS` 与服务端码表**全量对齐**（131 条 = 127 个 Go 码/JSON-RPC 消息 + 2 个中间件裸 JSON 码
+  `rate_limited`/`csrf_origin_mismatch` + 2 个兼容别名 `service_unavailable`/`thread_not_found`），
+  服务端新增码时补 `copy/server-errors-copy.js` 的 13 语即可，不要再让界面落到机器码。
 - **目录分页**：`OrgView` 一页一个服务端窗口（`?limit=25/50/100&offset=`，`limit: 0` = 全量），
   只陈述服务端回报的 `total`/`counts`/`health`，不在客户端重算；搜索走服务端 `q` 并 250ms 防抖，
   改筛选或页大小回第一页，卸载清定时器。技能册是独立的一次 `kind=skill&limit=0` 读——按页的

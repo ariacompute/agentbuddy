@@ -19,4 +19,13 @@ export const ERROR_CONTRACT = {
     code: 'not_found',
     why: 'no record with that id',
   },
+  // The code agenthub uses when a create repeats an id. It used to be spelled
+  // `resource_exists` in this console's table, so "already exists" reached the
+  // operator as a machine spelling and nothing failed; this entry is what keeps
+  // the two spellings from diverging again.
+  duplicate: {
+    status: 400,
+    code: 'resource_already_exists',
+    why: 'a record with that id is already in the catalogue',
+  },
 }

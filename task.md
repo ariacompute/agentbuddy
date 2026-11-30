@@ -2126,3 +2126,68 @@ M46 给截图 spec 追加了 `/abilities`，但 stub 没有 `GET /api/resources/
 
 - 本机 live 验证使用 `agenthub/.env` 的 bootstrap admin（未打印），写操作只有一条唯一 id 的
   skill，spec 的 `afterAll` 已删除；符合本轮新增的测试隔离约定。
+
+## M50 — 错误码表全量同步与 duplicate 契约（2026-11-30）
+
+跟进 agenthub `844bd39` 之后的线上码表，把客户端的错误码从「当初按接口描出来的表」改成
+「服务端实际会发的码」。本轮不新增界面，改动集中在两张表、一条跨仓库契约与文档。
+
+### 1. 漏 / 错 / 多
+
+- 实测 agenthub：**124** 个 `httputil.Code` 常量或 `httputil.Code("…")` 字面量 + **3** 个只出现在
+  `internal/a2a/jsonrpc.go` 的 `Msg*`（`invalid_request` / `parse_error` / `unsupported_operation`）
+  = **127**；另有 **2** 个只在中间件里以裸 JSON 写出（`internal/middleware/ratelimit.go` 的
+  `rate_limited`、`csrf.go` 的 `csrf_origin_mismatch`），正则扫常量时抓不到。
+- 客户端原有 74 条：**漏 63、错 1、多 7**。
+  - **错**：`resource_exists` —— 服务端 `internal/registry/registry.go:122` 的真名是
+    `resource_already_exists`（HTTP 400，`writeDomainErr` 的 400 分支）。一直没人发现，是因为
+    `errorMessage()` 对未登记的码**原样返回机器码**，界面只是显示得难看，没有任何断言会红。
+  - **多**：`database_down` / `invalid_endpoint` / `registration_closed` / `resource_not_discoverable` /
+    `threads_unavailable` 在 agenthub 的 238 个提交里 `git log -S` 都搜不到，且在 `web/src` 零引用，
+    已删；`service_unavailable`（6 个测试文件里「后端不可用」的夹具）与 `thread_not_found`
+    （`workbench-store.js` 的批量删除读作「已经没了」）保留为兼容别名，并在码表里注明服务端不发。
+
+### 2. 补齐与结构
+
+- 新增 63 条按界面上会遇到的场景分六组：账号与治理 19（含 `session_expired`、`account_locked`，
+  `isAuthError` 早就认这两个码，表里却没有）、备份与恢复 16、目录与注册表 12、派发与 A2A 9
+  （`no_resource_available` / `invalid_flow` / `a2a_remote_error` / `a2a_insufficient_scope` …）、
+  适配器与连接器 6（`model_provider_malformed` / `model_provider_unauthorized` …）、执行环境 1
+  （`sandbox_not_found`）。
+- 62 条新文案键落在 `web/src/lib/copy/server-errors-copy.js`（13 语，一行一语，键序与分组一致），
+  由 `withCopy` 折进 `errors`；`resource_already_exists` 复用既有 `resourceExists` 文案。
+  `errors-copy.js` 的折叠从三层嵌套改成
+  `[base, scheduler, sandbox, files, server].reduce(withCopy)`，避免第五层括号。
+- 结果：`CODE_KEYS` **131** 条 = 127 服务端码 + 2 裸 JSON 中间件码 + 2 兼容别名，`errorsCopy.en`
+  131 键，13 语键集完全一致。
+
+### 3. 一条可执行的漂移守卫
+
+- `desktop/e2e/contract/error-contract.mjs` 增 `duplicate` = 400 `resource_already_exists`；
+  stub 的 `POST /api/resources` 对已存在 id 返回它。`desktop/tests/e2e-contract.spec.js` 的静态
+  守卫把 `duplicate` 加进「表—stub—两份契约必须共同引用」的键集。
+- `stub-contract.spec.js` 与 `cross-repo-contract.spec.js` 各加一条：stub 上 15 条，live 模式同一份
+  断言（真 agenthub 已实测为 400 `resource_already_exists`）。
+- 顺带修正 stub 的一处失真：`POST /api/resources` 以前忽略客户端给的 `id`，而 agenthub 会用
+  （`registry.Create` 先按 id 查重）；现在 stub 也保留该 id，重复拒绝才有意义。
+- 其余 62 个码没有逐条契约：能构造出来的拒绝只有 distribution 与重复创建两条，硬凑会变成自欺；
+  码表本身由 `tests/errors.spec.js`（表↔文案）与 `tests/copy-fallback.spec.js`（13 语键集、
+  非英语不得等于英语）守。
+
+### 4. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **38 spec / 1005 用例全绿** |
+| `cd web && bun run test:coverage` | 四项 **100%**，thresholds 通过 |
+| `cd web && bun run build` | 成功（`dist` 655KB JS / 37.7KB CSS，仅体积提示） |
+| `cd desktop && bun run test` | **10 spec / 149 用例全绿**（含 `e2e-contract.spec.js` 的 duplicate 键） |
+| `make e2e-contract` | **15 条契约全绿**（stub-contract 12 + cross-repo 3），其余 115 条按 `E2E_CONTRACT_ONLY` 跳过 |
+| live：干净库 `agentbuddy_contract` + `./bin/agenthub-server`（:3500） | **3 条跨仓库契约全绿**，含新的 duplicate 断言；库与进程已清理 |
+
+- live 那轮用的 bootstrap admin 由 `AGENTHUB_BOOTSTRAP_ADMIN_*` 在空库上创建，口令只在本机命令里，
+  未写进仓库；跑完 `pkill -x agenthub-server` + `DROP DATABASE agentbuddy_contract`，`pg_database`
+  复查无 `agentbuddy%` 残留。
+- 未改 `agent/`（Aria）：dsh 沙盒是 agent↔宿主边界，与客户端码表无关；也未改 Rust 外壳的
+  `proxy_*` 码（`requirements.md` §4.2 已明确它们不进错误码表）。
+
