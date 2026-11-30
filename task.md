@@ -2191,3 +2191,52 @@ M46 给截图 spec 追加了 `/abilities`，但 stub 没有 `GET /api/resources/
 - 未改 `agent/`（Aria）：dsh 沙盒是 agent↔宿主边界，与客户端码表无关；也未改 Rust 外壳的
   `proxy_*` 码（`requirements.md` §4.2 已明确它们不进错误码表）。
 
+
+## M51 — 桌面 E2E 支撑代码纳入 100% 覆盖门（2026-11-30）
+
+`web/src` 与 `desktop/scripts` 两道门早已是四项 100%，但**桌面套件赖以运行的那一半**从没被统计过：
+`desktop/e2e` 的 stub、error contract、harness、driver 共 2344 条语句，纳入 v8 后只有 **7.63%**。
+本轮把它们按「进程内可测」收进 `desktop/vitest.config.js` 的门里，并顺手修了三处真问题。
+
+### 1. 门怎么加
+
+- `desktop/vitest.config.js` 的 `coverage.include` 从 `scripts/**/*.mjs` 扩到
+  `['scripts/**/*.mjs', 'e2e/**/*.mjs']`，thresholds 仍钉四项 100。`e2e/specs/*.spec.js` 是测试
+  本身，不入统计；`e2e/vitest.config.js` 保持 `coverage.enabled = false`——它驱动真二进制，在那里
+  量既不是这些代码也不是应用。
+- 新增 14 个 spec（`desktop/tests/e2e-*.spec.js`）：stub 状态/故障表/SSE、stub HTTP 全路由、
+  WebDriver 客户端、selectors、helpers、session、lifecycle、report、config（补齐 preflight 与
+  `readE2eConfig` 的默认分支）、Windows 分支（注入 `spawn` 与 `process.platform`）、context、
+  proxy-client、orchestrator（globalSetup/teardown 全分支）、两个 launcher。
+- 用真实 socket、真实短命子进程与真文件系统；只有测试环境拿不到的才注入：`fetch`（WebDriver、
+  proxy 直连）、`spawn`/`spawnSync`（Windows taskkill、pkill）、`process.platform`。
+
+### 2. 为可测性做的重构（行为不变）
+
+- `stub/server.mjs` 抽出 `handle(state, req, res)` 并导出：空 `req.url`、延时期间客户端断开、
+  响应已结束后抛错这三条分支用一个假 req/res 就能走到。
+- 删掉三处由生产者保证、永远走不到的兜底（raw/JSON 分支里的 `status || 200`、
+  `headers || {}`、`json === undefined ? {}`），以及 `waitForHttp` 之外一处多余的 `driver?.log`。
+- `e2e/run.mjs` / `e2e/shoot.mjs` 改成「导出 `runE2E` / `runShoot` + 末尾
+  `await runAsExit(import.meta.url, main)`」，`runAsExit` 在新的 `e2e/harness/entry.mjs` 里，
+  注入 `exit` 与 `isMain` 后可测；`main` 不接参数，避免出现只有子进程才走到的箭头函数。
+- 修 `lifecycle.mjs` 的 `instanceHandshake`：超时只 reject 不销毁 socket，会让调用方的
+  `server.close()` 永远等一个不会结束的连接。现在先 `destroy()` 再 reject。
+
+### 3. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd desktop && bun run test` | **24 spec / 482 用例全绿**（新增 333 条） |
+| `cd desktop && bun run test:coverage` | 四项 **100%**（3342 语句、1272 分支、254 函数），thresholds 通过 |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | **2 文件 / 15 用例全绿**，退出码 0（入口重构后仍可跑） |
+| `cd web && bun run test:coverage` | 未改动，四项仍 100% |
+
+### 4. Rust 侧（未达 100%，如实记录）
+
+`cargo llvm-cov` 基线：**258 个测试通过，行覆盖 86.02%**（6093 行中欠 852 行）。缺口集中在
+运行期胶水而非纯逻辑：`lib.rs` 的 `run()`/`main_window`（107 段）、`tray.rs`（132）、
+`upgrade/mod.rs`（245，含 AppHandle 与网络）、`session.rs`（92，OS 凭据库）、`proxy/forward.rs`
+（76）、`proxy/shell.rs`（75）。要推到 100% 必须先做两件事：给 `tauri` 加 `test` feature 并用
+mock 运行时驱动 setup/菜单，以及把 `keyring` 与 updater 的网络收进可注入的 trait——这是独立
+一轮的改造，不在本轮半途改动内核。本轮未提交任何 Rust 变更。

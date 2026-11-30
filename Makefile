@@ -69,11 +69,11 @@ desktop-test-report: desktop-install icons ## Same run, plus a pasteable summary
 		echo '```'; }
 
 .PHONY: desktop-scripts-test
-desktop-scripts-test: desktop-install ## Vitest for the release-time scripts (stamp / icons / signing / manifests).
+desktop-scripts-test: desktop-install ## Vitest for the release-time scripts and the e2e harness (stamp / icons / signing / manifests / stub / driver).
 	cd $(DESK) && $(BUN) run test
 
 .PHONY: desktop-scripts-coverage
-desktop-scripts-coverage: desktop-install ## Same suite plus the v8 gate over desktop/scripts.
+desktop-scripts-coverage: desktop-install ## Same suite plus the v8 gate over desktop/scripts and desktop/e2e support.
 	cd $(DESK) && $(BUN) run test:coverage
 
 .PHONY: desktop-check

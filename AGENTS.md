@@ -144,10 +144,16 @@ desktop/
   编译前在 CI 与 release 各跑一次）、`prepare-updater-secrets.mjs`（签名密钥规范化后
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
-  Vitest 工程：`vitest.config.js` 的 `coverage.include` 就是 `scripts/**/*.mjs`，四项 **100%**
-  并带 `thresholds`（跌破即失败；10 spec / **149** 用例、965 语句、306 分支、56 函数），
-  `bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。注意 `make-icon` 的用例会**真的写**
+  Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；24 spec / **482** 用例、
+  **3342** 语句、**1272** 分支、**254** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。
+  `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
+  不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
+  `fetch`·`spawn` 在进程内测，`e2e/vitest.config.js` 仍 `coverage.enabled = false`——那里量的
+  既不是这些代码也不是应用。新增 e2e 模块照 `run.mjs`/`shoot.mjs` 的形态：导出 `main`，
+  末尾一句 `await runAsExit(import.meta.url, main)`（`e2e/harness/entry.mjs`，可注入 `exit`
+  与 `isMain`），`main` 刻意不接参数。注意 `make-icon` 的用例会**真的写**
   `src-tauri/icons/`（该目录 git-ignored），所以那里只能断言「这五个文件写下去了」，
   不能断言目录里恰好只有五个——`tauri icon` 留下的 android/ios/Square*Logo 也在同一目录。
 - **公钥跨文件契约必须编译前断言**：`UPDATER_PUBKEY` 同时落在 `src/upgrade/mod.rs` 的常量与

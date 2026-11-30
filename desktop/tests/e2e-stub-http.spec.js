@@ -1,0 +1,913 @@
+// The stub as the specs use it: a real node:http server on an ephemeral port,
+// driven by plain fetch. Every route in routes.mjs is called at least once, and
+// so is every refusal / fault branch in server.mjs.
+import http from 'node:http'
+import { EventEmitter } from 'node:events'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { handle, startStub } from '../e2e/stub/server.mjs'
+import { parseCookies, parseMultipart, route, routeKeys } from '../e2e/stub/routes.mjs'
+
+let stub
+
+beforeAll(async () => {
+  stub = await startStub({ port: 0 })
+})
+
+afterAll(async () => {
+  await stub.close()
+})
+
+afterEach(async () => {
+  // Keep the desktop session: resetting between cases must not sign the app out.
+  await fetch(`${stub.url}/__e2e/reset`, { method: 'POST' })
+})
+
+function url(path) {
+  return `${stub.url}${path}`
+}
+
+async function call(method, path, { body, headers = {}, cookie } = {}) {
+  const init = { method, headers: { ...headers } }
+  if (cookie) init.headers.cookie = cookie
+  if (body !== undefined) {
+    if (Buffer.isBuffer(body)) init.body = body
+    else if (typeof body === 'string') init.body = body
+    else {
+      init.body = JSON.stringify(body)
+      init.headers['content-type'] = 'application/json'
+    }
+  }
+  const res = await fetch(url(path), init)
+  const text = await res.text()
+  let json = null
+  try { json = text ? JSON.parse(text) : null } catch { json = text }
+  return { status: res.status, headers: res.headers, json, text }
+}
+
+async function signIn() {
+  const res = await call('POST', '/api/auth/login', { body: { email: 'e2e@example.test', password: 'agentbuddy-e2e' } })
+  expect(res.status).toBe(200)
+  return res.headers.get('set-cookie')
+}
+
+function multipart(fields, files, boundary = 'E2E-BOUNDARY') {
+  const chunks = []
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`))
+  }
+  for (const file of files) {
+    chunks.push(Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${file.name}"\r\n` +
+      `Content-Type: ${file.type || 'application/octet-stream'}\r\n\r\n`,
+    ))
+    chunks.push(Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data))
+    chunks.push(Buffer.from('\r\n'))
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`))
+  return { body: Buffer.concat(chunks), type: `multipart/form-data; boundary=${boundary}` }
+}
+
+function openSseStream(path) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url(path), (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(String(chunk)))
+      resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        chunks,
+        close: () => req.destroy(),
+      })
+    })
+    req.on('error', reject)
+  })
+}
+
+async function waitForChunk(stream, needle, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (stream.chunks.join('').includes(needle)) return
+    await new Promise((done) => setTimeout(done, 20))
+  }
+  throw new Error(`SSE stream never carried ${needle}`)
+}
+
+describe('health, discovery and A2A', () => {
+  it('answers /healthz, the agent card and A2A', async () => {
+    expect((await call('GET', '/healthz')).json.version).toBe('e2e-stub-1.0')
+    expect((await call('GET', '/.well-known/agent-card.json')).json.name).toBe('e2e-agent')
+    const a2a = await call('POST', '/a2a', { body: { jsonrpc: '2.0' } })
+    expect(a2a.json.result.id).toBe('task-1')
+  })
+
+  it('answers the bare /a2a path as well as sub-paths', async () => {
+    expect((await call('POST', '/a2a')).json.jsonrpc).toBe('2.0')
+  })
+})
+
+describe('auth', () => {
+  it('reports the auth config, and an anonymous /me returns null', async () => {
+    expect((await call('GET', '/api/auth/config')).json.registrationOpen).toBe(true)
+    const anon = await call('GET', '/api/auth/me')
+    expect(anon.status).toBe(200)
+    expect(anon.json).toBeNull()
+  })
+
+  it('returns the signed-in user once a session cookie exists', async () => {
+    await signIn()
+    const me = await call('GET', '/api/auth/me', { cookie: 'ab_session=e2e-session' })
+    expect(me.json.id).toBe('user-e2e')
+  })
+
+  it('refuses a login with the wrong password', async () => {
+    const res = await call('POST', '/api/auth/login', { body: { email: 'e2e@example.test', password: 'nope' } })
+    expect(res.status).toBe(401)
+    expect(res.json.code).toBe('invalid_credentials')
+  })
+
+  it('refuses registration without an email or password', async () => {
+    expect((await call('POST', '/api/auth/register', { body: { email: '', password: '' } })).json.code).toBe('weak_password')
+    expect((await call('POST', '/api/auth/register', { body: { email: 'a@b.test' } })).json.code).toBe('weak_password')
+  })
+
+  it('registers once, then reports the address as taken', async () => {
+    const first = await call('POST', '/api/auth/register', { body: { email: 'new@example.test', password: 'pw' } })
+    expect(first.json).toEqual({ ok: true })
+    expect(stub.state.fixtures.user.name).toBe('E2E Operator')
+
+    const again = await call('POST', '/api/auth/register', { body: { email: 'new@example.test', password: 'pw' } })
+    expect(again.status).toBe(409)
+    expect(again.json.code).toBe('email_taken')
+  })
+
+  it('uses the supplied display name when registering', async () => {
+    await call('POST', '/api/auth/register', { body: { email: 'named@example.test', password: 'pw', name: 'Named Operator' } })
+    expect(stub.state.fixtures.user.name).toBe('Named Operator')
+  })
+
+  it('clears sessions on logout', async () => {
+    await signIn()
+    const res = await call('POST', '/api/auth/logout')
+    expect(res.json).toEqual({ ok: true })
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
+    expect(stub.state.sessions.size).toBe(0)
+  })
+})
+
+describe('workspace and threads', () => {
+  it('lists the workspace', async () => {
+    const res = await call('GET', '/api/workspace')
+    expect(res.json.agents).toHaveLength(2)
+    expect(res.json.activity).toHaveLength(2)
+  })
+
+  it('lists, creates and reads threads', async () => {
+    expect((await call('GET', '/api/threads')).json.threads).toHaveLength(2)
+
+    const created = await call('POST', '/api/threads', { body: { title: 'New thread' } })
+    expect(created.json.Title).toBe('New thread')
+    expect(created.json.ID).toMatch(/^thread-\d+$/)
+    expect(stub.state.fixtures.messages[created.json.ID]).toEqual([])
+
+    const untitled = await call('POST', '/api/threads', { body: {} })
+    expect(untitled.json.Title).toBe('Untitled')
+
+    const read = await call('GET', `/api/threads/${created.json.ID}`)
+    expect(read.json.thread.ID).toBe(created.json.ID)
+    expect(read.json.messages).toEqual([])
+  })
+
+  it('answers 404 for an unknown thread and deletes a known one', async () => {
+    expect((await call('GET', '/api/threads/nope')).json.code).toBe('thread_not_found')
+    expect((await call('DELETE', '/api/threads/nope')).status).toBe(404)
+
+    const gone = await call('DELETE', '/api/threads/thread-2')
+    expect(gone.status).toBe(204)
+    expect(stub.state.fixtures.threads.find((t) => t.ID === 'thread-2')).toBeUndefined()
+    expect(stub.state.fixtures.messages['thread-2']).toBeUndefined()
+  })
+
+  it('appends a plain message and reports no delegation', async () => {
+    const res = await call('POST', '/api/threads/thread-1/messages', { body: { body: 'hello' } })
+    expect(res.json.message.Body).toBe('hello')
+    expect(res.json.delegated).toEqual([])
+    expect(res.json.routed).toBe(false)
+    expect(stub.state.fixtures.messages['thread-1']).toHaveLength(3)
+  })
+
+  it('delegates a mention and pushes the agent reply over SSE', async () => {
+    const before = stub.state.sse.events.get('thread:thread-1')?.length || 0
+    const res = await call('POST', '/api/threads/thread-1/messages', { body: { body: '@Scout look', mentions: ['agent-2'] } })
+    expect(res.json.routed).toBe(true)
+    expect(res.json.delegated).toHaveLength(1)
+    expect(stub.state.sse.events.get('thread:thread-1')).toHaveLength(before + 1)
+    expect(stub.state.sse.events.get('thread:thread-1').at(-1).data.AuthorName).toBe('Scout')
+  })
+
+  it('defaults a message body to an empty string', async () => {
+    const res = await call('POST', '/api/threads/thread-1/messages', { body: {} })
+    expect(res.json.message.Body).toBe('')
+  })
+
+  it('clears a thread via DELETE on its messages', async () => {
+    const res = await call('DELETE', '/api/threads/thread-1/messages')
+    expect(res.status).toBe(204)
+    expect(stub.state.fixtures.messages['thread-1']).toEqual([])
+  })
+
+  it('accepts a voice clip and refuses a request without one', async () => {
+    const missing = await call('POST', '/api/threads/thread-1/audio', {
+      body: multipart({}, []).body,
+      headers: { 'content-type': multipart({}, []).type },
+    })
+    expect(missing.status).toBe(400)
+    expect(missing.json.code).toBe('audio_unsupported')
+
+    const clip = multipart({}, [{ field: 'audio', name: 'clip.webm', data: 'audio-bytes' }])
+    const ok = await call('POST', '/api/threads/thread-1/audio', { body: clip.body, headers: { 'content-type': clip.type } })
+    expect(ok.json.ok).toBe(true)
+    expect(ok.json.message.Origin).toBe('voice')
+    expect(stub.state.fixtures.messages['thread-1'].at(-1).Body).toBe('[voice transcript]')
+  })
+
+  it('refuses an oversized voice clip', async () => {
+    const clip = multipart({}, [{ field: 'audio', name: 'huge.webm', data: Buffer.alloc(16 * 1024 * 1024 + 1) }])
+    const res = await call('POST', '/api/threads/thread-1/audio', { body: clip.body, headers: { 'content-type': clip.type } })
+    expect(res.status).toBe(413)
+    expect(res.json.code).toBe('audio_too_large')
+  })
+})
+
+describe('tasks', () => {
+  it('lists tasks and deletes the finished ones only', async () => {
+    expect((await call('GET', '/api/tasks')).json.tasks).toHaveLength(4)
+    const res = await call('DELETE', '/api/tasks')
+    expect(res.json).toEqual({ deleted: 2, kept: 2 })
+    expect(stub.state.fixtures.tasks.map((t) => t.id)).toEqual(['task-1', 'task-2'])
+  })
+
+  it('reads one task and 404s an unknown id', async () => {
+    expect((await call('GET', '/api/tasks/task-1')).json.id).toBe('task-1')
+    expect((await call('GET', '/api/tasks/nope')).json.code).toBe('task_not_found')
+  })
+
+  it('cancels and resumes a task, pushing a status update', async () => {
+    const canceled = await call('POST', '/api/tasks/task-1/cancel')
+    expect(canceled.json).toEqual({ ok: true })
+    expect(stub.state.fixtures.tasks[0].status.state).toBe('canceled')
+    expect(stub.state.sse.events.get('task:task-1').at(-1).event).toBe('task_status_update')
+
+    const resumed = await call('POST', '/api/tasks/task-1/resume')
+    expect(resumed.json).toEqual({ ok: true })
+    expect(stub.state.fixtures.tasks[0].status.state).toBe('working')
+  })
+
+  it('404s a cancel or resume for an unknown task', async () => {
+    expect((await call('POST', '/api/tasks/nope/cancel')).status).toBe(404)
+    expect((await call('POST', '/api/tasks/nope/resume')).status).toBe(404)
+  })
+})
+
+describe('computers', () => {
+  it('lists, creates with defaults, reads and deletes a computer', async () => {
+    expect((await call('GET', '/api/computers')).json.computers).toHaveLength(1)
+
+    const made = await call('POST', '/api/computers', { body: {} })
+    const id = made.json.id
+    const row = stub.state.fixtures.computers.find((c) => c.id === id)
+    expect(row).toMatchObject({ kind: 'shell', agentId: '' })
+
+    const explicit = await call('POST', '/api/computers', { body: { kind: 'desktop', agentId: 'agent-2' } })
+    expect(stub.state.fixtures.computers.find((c) => c.id === explicit.json.id)).toMatchObject({ kind: 'desktop', agentId: 'agent-2' })
+
+    expect((await call('GET', `/api/computers/${id}`)).json.id).toBe(id)
+    expect((await call('GET', '/api/computers/nope')).json.code).toBe('computer_not_found')
+    expect((await call('DELETE', `/api/computers/${id}`)).json).toEqual({ ok: true })
+    expect(stub.state.fixtures.computers.find((c) => c.id === id)).toBeUndefined()
+  })
+})
+
+describe('sandboxes', () => {
+  it('reports stats, the lease list and providers', async () => {
+    expect((await call('GET', '/api/sandboxes/stats')).json.activeLeases).toBe(1)
+    expect((await call('GET', '/api/sandboxes')).json.leases).toHaveLength(1)
+    expect((await call('GET', '/api/sandbox-providers')).json.default).toBe('docker')
+    expect((await call('POST', '/api/sandbox-providers/refresh')).json.default).toBe('docker')
+    expect((await call('GET', '/api/sandbox-nodes')).json.nodes).toHaveLength(1)
+  })
+
+  it('reads a lease with its execs, and 404s a lost one', async () => {
+    const res = await call('GET', '/api/sandboxes/sandbox-1')
+    expect(res.json.lease.id).toBe('sandbox-1')
+    expect(res.json.execs).toHaveLength(1)
+    expect((await call('GET', '/api/sandboxes/nope')).json.code).toBe('sandbox_lease_lost')
+  })
+
+  it('execs with defaults, memos the exec, and refuses a lost lease', async () => {
+    const res = await call('POST', '/api/sandboxes/sandbox-1/exec', { body: {} })
+    expect(res.json.stdout).toBe('git \n')
+    expect(stub.state.fixtures.sandboxExecs['sandbox-1']).toHaveLength(2)
+
+    const args = await call('POST', '/api/sandboxes/sandbox-1/exec', { body: { command: 'ls', args: ['-la'] } })
+    expect(args.json.stdout).toBe('ls -la\n')
+
+    expect((await call('POST', '/api/sandboxes/nope/exec', { body: {} })).status).toBe(404)
+  })
+
+  it('renews a lease (or answers ok when it is already gone) and deletes it', async () => {
+    const renewed = await call('POST', '/api/sandboxes/sandbox-1/renew')
+    expect(renewed.json).toEqual({ ok: true })
+    expect((await call('POST', '/api/sandboxes/nope/renew')).json).toEqual({ ok: true })
+
+    const gone = await call('DELETE', '/api/sandboxes/sandbox-1')
+    expect(gone.status).toBe(204)
+    expect(stub.state.fixtures.sandboxes.leases).toHaveLength(0)
+  })
+})
+
+describe('schedules', () => {
+  it('lists, creates with defaults, updates, runs and deletes', async () => {
+    expect((await call('GET', '/api/schedules')).json.schedules).toHaveLength(1)
+
+    const made = await call('POST', '/api/schedules', { body: { goal: 'Nightly' } })
+    const row = stub.state.fixtures.schedules.find((s) => s.id === made.json.id)
+    expect(row).toMatchObject({ goal: 'Nightly', cronExpr: '0 * * * *', enabled: true })
+
+    const full = await call('POST', '/api/schedules', { body: { goal: 'Hourly', cronExpr: '5 * * * *', enabled: false } })
+    expect(stub.state.fixtures.schedules.find((s) => s.id === full.json.id)).toMatchObject({ cronExpr: '5 * * * *', enabled: false })
+
+    const updated = await call('PUT', `/api/schedules/${made.json.id}`, { body: { enabled: false } })
+    expect(updated.json.enabled).toBe(false)
+    expect((await call('PUT', '/api/schedules/nope', { body: { enabled: false } })).json).toEqual({})
+
+    const run = await call('POST', `/api/schedules/${made.json.id}/run`)
+    expect(run.json).toEqual({ kicked: true })
+    expect(stub.state.fixtures.schedules.find((s) => s.id === made.json.id).lastStatus).toBe('running')
+    expect((await call('POST', '/api/schedules/nope/run')).json).toEqual({ kicked: true })
+
+    expect((await call('DELETE', `/api/schedules/${made.json.id}`)).status).toBe(204)
+  })
+})
+
+describe('router', () => {
+  it('reports stats, triggers, tickets and policies', async () => {
+    expect((await call('GET', '/api/router/stats')).json.passes).toBe(7)
+    expect((await call('GET', '/api/router/triggers')).json.triggers).toHaveLength(1)
+    expect((await call('GET', '/api/router/tickets')).json.tickets).toHaveLength(1)
+    expect((await call('GET', '/api/router/policies')).json.policies).toHaveLength(1)
+  })
+
+  it('reads one trigger and one ticket, 404ing unknown ids', async () => {
+    expect((await call('GET', '/api/router/triggers/trigger-1')).json.id).toBe('trigger-1')
+    expect((await call('GET', '/api/router/triggers/nope')).json.code).toBe('router_trigger_not_found')
+    expect((await call('GET', '/api/router/tickets/ticket-1')).json.id).toBe('ticket-1')
+    expect((await call('GET', '/api/router/tickets/nope')).json.code).toBe('router_ticket_not_found')
+  })
+
+  it('cancels and hands back a ticket, tolerating unknown ids', async () => {
+    expect((await call('POST', '/api/router/tickets/ticket-1/cancel')).json).toEqual({ ok: true })
+    expect(stub.state.fixtures.router.tickets[0].state).toBe('canceled')
+    expect((await call('POST', '/api/router/tickets/nope/cancel')).json).toEqual({ ok: true })
+
+    expect((await call('POST', '/api/router/tickets/ticket-1/handback')).json).toEqual({ ok: true })
+    expect(stub.state.fixtures.router.tickets[0].state).toBe('waiting')
+    expect((await call('POST', '/api/router/tickets/nope/handback')).json).toEqual({ ok: true })
+  })
+
+  it('unsubscribes a thread and kicks a pass', async () => {
+    expect((await call('DELETE', '/api/router/threads/thread-1/subscription')).json).toEqual({ ok: true })
+    const pass = await call('POST', '/api/router/passes')
+    expect(pass.json).toEqual({ kicked: true })
+    expect(stub.state.fixtures.router.stats.passes).toBe(8)
+  })
+
+  it('updates a policy by source and answers {} for an unknown one', async () => {
+    const updated = await call('PUT', '/api/router/policies/slack', { body: { mode: 'auto' } })
+    expect(updated.json.mode).toBe('auto')
+    expect((await call('PUT', '/api/router/policies/nope', { body: { mode: 'auto' } })).json).toEqual({})
+  })
+})
+
+describe('knowledge and resources', () => {
+  it('lists knowledge, filtered by agent', async () => {
+    expect((await call('GET', '/api/knowledge')).json).toHaveLength(2)
+    expect((await call('GET', '/api/knowledge?agentId=agent-2')).json).toHaveLength(1)
+  })
+
+  it('lists resources and filters by kind', async () => {
+    expect((await call('GET', '/api/resources')).json.resources).toHaveLength(3)
+    expect((await call('GET', '/api/resources?kind=skill')).json.resources).toHaveLength(1)
+  })
+
+  it('creates with a generated id, and with the client-supplied one', async () => {
+    const generated = await call('POST', '/api/resources', { body: {} })
+    const row = stub.state.fixtures.resources.find((r) => r.id === generated.json.id)
+    expect(row).toMatchObject({ name: 'unnamed', kind: 'custom', display_name: '' })
+
+    const named = await call('POST', '/api/resources', { body: { name: 'x', display_name: 'X', kind: 'skill' } })
+    expect(stub.state.fixtures.resources.find((r) => r.id === named.json.id)).toMatchObject({ display_name: 'X' })
+
+    const explicit = await call('POST', '/api/resources', { body: { id: 'resource-client-1', name: 'y' } })
+    expect(explicit.json.id).toBe('resource-client-1')
+    expect(stub.state.fixtures.resources.at(-1).display_name).toBe('y')
+  })
+
+  it('refuses a create that repeats an id', async () => {
+    const res = await call('POST', '/api/resources', { body: { id: 'resource-1', name: 'dup' } })
+    expect(res.status).toBe(400)
+    expect(res.json.code).toBe('resource_already_exists')
+  })
+
+  it('reads and replaces a resource, 404ing an unknown id', async () => {
+    expect((await call('GET', '/api/resources/resource-2')).json.name).toBe('refund-skill')
+    expect((await call('GET', '/api/resources/nope')).json.code).toBe('resource_not_found')
+    expect((await call('PUT', '/api/resources/nope', { body: {} })).status).toBe(404)
+
+    const replaced = await call('PUT', '/api/resources/resource-2', { body: { name: 'renamed', kind: 'skill', status: 'approved' } })
+    expect(replaced.json).toMatchObject({ id: 'resource-2', name: 'renamed', status: 'approved' })
+    expect(stub.state.fixtures.resources.find((r) => r.id === 'resource-2')).not.toHaveProperty('capabilities')
+  })
+})
+
+describe('abilities package', () => {
+  it('resolves bindings for an agent', async () => {
+    const res = await call('GET', '/api/resources/resource-1/distribution')
+    expect(res.json.agent_id).toBe('resource-1')
+    expect(res.json.mcp).toHaveLength(1)
+    expect(res.json.skills).toHaveLength(1)
+    expect(res.json.unresolved).toEqual([])
+  })
+
+  it('reports an id that is gone, or was bound as another kind, instead of dropping it', async () => {
+    stub.state.fixtures.resources.find((r) => r.id === 'resource-1').kind_config.agent = {
+      mcp: ['resource-2'],
+      skills: ['missing-skill'],
+    }
+    const res = await call('GET', '/api/resources/resource-1/distribution')
+    expect(res.json.mcp).toEqual([])
+    expect(res.json.skills).toEqual([])
+    expect(res.json.unresolved).toEqual(['resource-2', 'missing-skill'])
+  })
+
+  it('distinguishes an unknown record from a record of the wrong kind', async () => {
+    const missing = await call('GET', '/api/resources/nope/distribution')
+    expect(missing.status).toBe(404)
+    expect(missing.json.code).toBe('not_found')
+
+    const wrongKind = await call('GET', '/api/resources/resource-2/distribution')
+    expect(wrongKind.status).toBe(400)
+    expect(wrongKind.json.code).toBe('invalid_kind')
+  })
+
+  it('delivers by minting a completed task, with the same two refusals', async () => {
+    const delivered = await call('POST', '/api/resources/resource-1/distribution')
+    expect(delivered.json.id).toMatch(/^task-\d+$/)
+    expect(stub.state.fixtures.tasks[0].id).toBe(delivered.json.id)
+    expect(stub.state.fixtures.tasks[0].resourceId).toBe('resource-1')
+
+    expect((await call('POST', '/api/resources/nope/distribution')).json.code).toBe('not_found')
+    expect((await call('POST', '/api/resources/resource-2/distribution')).json.code).toBe('invalid_kind')
+  })
+})
+
+describe('channels', () => {
+  it('lists channels with their deliveries', async () => {
+    const res = await call('GET', '/api/channels')
+    expect(res.json.channels).toHaveLength(2)
+    expect(res.json.deliveries['channel-1']).toHaveLength(3)
+  })
+
+  it('creates with defaults, updates, and deletes', async () => {
+    const made = await call('POST', '/api/channels', { body: {} })
+    expect(stub.state.fixtures.channels.find((c) => c.id === made.json.id)).toMatchObject({
+      name: 'Channel', kind: 'slack', enabled: true, threadId: '', participants: [],
+    })
+
+    const full = await call('POST', '/api/channels', {
+      body: { name: 'Pager', kind: 'sms', enabled: false, threadId: 'thread-2', signingKeyEnv: 'K', destination: '+1', participants: ['agent-1'] },
+    })
+    expect(stub.state.fixtures.channels.find((c) => c.id === full.json.id)).toMatchObject({ enabled: false, destination: '+1' })
+
+    const updated = await call('PUT', `/api/channels/${made.json.id}`, { body: { name: 'Renamed' } })
+    expect(updated.json.name).toBe('Renamed')
+    expect((await call('PUT', '/api/channels/nope', { body: { name: 'x' } })).json).toEqual({})
+
+    expect((await call('DELETE', `/api/channels/${made.json.id}`)).json).toEqual({ ok: true })
+    expect(stub.state.fixtures.deliveries[made.json.id]).toBeUndefined()
+  })
+
+  it('lists deliveries and retries a failed outbound one', async () => {
+    expect((await call('GET', '/api/channels/channel-1/deliveries')).json.deliveries).toHaveLength(3)
+    expect((await call('GET', '/api/channels/nope/deliveries')).json.deliveries).toEqual([])
+
+    const retried = await call('POST', '/api/channels/channel-1/deliveries/delivery-1/retry')
+    expect(retried.json).toEqual({ ok: true, id: 'delivery-1' })
+    expect(stub.state.fixtures.deliveries['channel-1'][0]).toMatchObject({ status: 'delivered', errorCode: '' })
+  })
+
+  it('refuses to retry an unknown, an inbound or a delivered delivery', async () => {
+    expect((await call('POST', '/api/channels/channel-1/deliveries/nope/retry')).json.code).toBe('delivery_not_found')
+    expect((await call('POST', '/api/channels/channel-1/deliveries/delivery-3/retry')).json.code).toBe('delivery_not_retryable')
+    expect((await call('POST', '/api/channels/channel-1/deliveries/delivery-2/retry')).json.code).toBe('delivery_not_retryable')
+  })
+
+  it('accepts a webhook', async () => {
+    expect((await call('POST', '/api/channels/channel-1/webhook', { body: {} })).json).toEqual({ ok: true, deduplicated: false })
+  })
+})
+
+describe('connectors', () => {
+  it('lists connectors and the approval queue', async () => {
+    expect((await call('GET', '/api/connectors')).json.connectors).toHaveLength(2)
+    expect((await call('GET', '/api/connectors/approvals')).json).toHaveLength(1)
+  })
+
+  it('approves and rejects a parked action exactly once', async () => {
+    const approved = await call('POST', '/api/connectors/approvals/approval-1/approve')
+    expect(approved.json).toEqual({ id: 'approval-1' })
+    expect((await call('POST', '/api/connectors/approvals/approval-1/approve')).json.code).toBe('connector_approval_closed')
+
+    await call('POST', '/__e2e/reset')
+    const rejected = await call('POST', '/api/connectors/approvals/approval-1/reject')
+    expect(rejected.json).toEqual({ id: 'approval-1' })
+    expect((await call('POST', '/api/connectors/approvals/approval-1/reject')).json.code).toBe('connector_approval_closed')
+  })
+
+  it('lists a connector action set and 404s an unknown connector', async () => {
+    expect((await call('GET', '/api/connectors/connector-1/actions')).json.actions).toHaveLength(2)
+    expect((await call('GET', '/api/connectors/nope/actions')).json.code).toBe('connector_not_found')
+  })
+
+  it('parks an ask action, refuses an unknown connector and an off policy', async () => {
+    expect((await call('POST', '/api/connectors/connector-1/actions', { body: {} })).json).toEqual({ parked: true })
+    expect((await call('POST', '/api/connectors/nope/actions', { body: {} })).json.code).toBe('connector_not_found')
+
+    const off = await call('POST', '/api/connectors/connector-2/actions', { body: {} })
+    expect(off.status).toBe(403)
+    expect(off.json.code).toBe('connector_policy_off')
+  })
+
+  it('updates a policy on the connector and its action set, tolerating unknown ids', async () => {
+    await call('PUT', '/api/connectors/connector-1/policy', { body: { policy: 'auto' } })
+    expect(stub.state.fixtures.connectors[0].policy).toBe('auto')
+    expect(stub.state.fixtures.connectorActions['connector-1'].policy).toBe('auto')
+    expect((await call('PUT', '/api/connectors/nope/policy', { body: { policy: 'auto' } })).json).toEqual({ ok: true })
+  })
+})
+
+describe('shared files', () => {
+  it('lists files with the upload limits', async () => {
+    const res = await call('GET', '/api/files')
+    expect(res.json.files).toHaveLength(1)
+    expect(res.json.maxBytes).toBe(32 * 1024 * 1024)
+  })
+
+  it('uploads a file and serves its bytes back', async () => {
+    const form = multipart({}, [{ field: 'file', name: 'note.txt', data: 'hi there', type: 'text/plain' }])
+    const up = await call('POST', '/api/files', { body: form.body, headers: { 'content-type': form.type } })
+    expect(up.json.name).toBe('note.txt')
+    expect(up.json.size).toBe(8)
+    expect(stub.state.fixtures.fileBytes[up.json.id].toString()).toBe('hi there')
+
+    const down = await fetch(url(`/api/files/${up.json.id}/content`))
+    expect(down.headers.get('content-disposition')).toContain('note.txt')
+    expect(await down.text()).toBe('hi there')
+  })
+
+  it('defaults an unnamed upload to upload.bin', async () => {
+    const form = multipart({}, [{ field: 'file', name: '', data: 'x' }])
+    const up = await call('POST', '/api/files', { body: form.body, headers: { 'content-type': form.type } })
+    expect(up.json.name).toBe('upload.bin')
+  })
+
+  it('refuses a request without a file field', async () => {
+    const form = multipart({ note: 'no file here' }, [])
+    const res = await call('POST', '/api/files', { body: form.body, headers: { 'content-type': form.type } })
+    expect(res.status).toBe(400)
+    expect(res.json.code).toBe('file_unsupported')
+  })
+
+  it('refuses an upload past the configured limit', async () => {
+    stub.state.fixtures.filesMeta.maxBytes = 4
+    const form = multipart({}, [{ field: 'file', name: 'big.bin', data: '0123456789' }])
+    const res = await call('POST', '/api/files', { body: form.body, headers: { 'content-type': form.type } })
+    expect(res.status).toBe(413)
+    expect(res.json.code).toBe('file_too_large')
+  })
+
+  it('404s a missing download and deletes a file', async () => {
+    expect((await call('GET', '/api/files/nope/content')).json.code).toBe('file_not_found')
+
+    const gone = await call('DELETE', '/api/files/file-1')
+    expect(gone.status).toBe(204)
+    expect(stub.state.fixtures.files).toHaveLength(0)
+    expect(stub.state.fixtures.fileBytes['file-1']).toBeUndefined()
+  })
+
+  it('serves an empty body when the bytes are missing', async () => {
+    delete stub.state.fixtures.fileBytes['file-1']
+    const res = await fetch(url('/api/files/file-1/content'))
+    expect(await res.text()).toBe('')
+  })
+})
+
+describe('control plane', () => {
+  it('resets fixtures but keeps the desktop session', async () => {
+    await signIn()
+    await call('POST', '/api/threads', { body: { title: 'temp' } })
+    expect(stub.state.fixtures.threads).toHaveLength(3)
+    const res = await call('POST', '/__e2e/reset')
+    expect(res.json).toEqual({ ok: true })
+    expect(stub.state.fixtures.threads).toHaveLength(2)
+    expect(stub.state.sessions.has('e2e-session')).toBe(true)
+  })
+
+  it('records, lists and clears requests', async () => {
+    await call('GET', '/healthz')
+    const listed = await call('GET', '/__e2e/requests')
+    expect(listed.json.requests.some((r) => r.path === '/healthz')).toBe(true)
+  })
+
+  it('pushes an SSE frame and reports its seq', async () => {
+    const res = await call('POST', '/__e2e/sse', { body: { channel: 'router', event: 'router_event', data: { kind: 'trigger' } } })
+    expect(res.json.ok).toBe(true)
+    expect(res.json.seq).toBeGreaterThan(0)
+    expect(stub.state.sse.events.get('router').at(-1).event).toBe('router_event')
+  })
+
+  it('defaults the SSE payload when none is supplied', async () => {
+    const res = await call('POST', '/__e2e/sse', { body: { channel: 'router' } })
+    expect(res.json.ok).toBe(true)
+    expect(stub.state.sse.events.get('router').at(-1).data).toEqual({})
+  })
+
+  it('sets and clears the session', async () => {
+    expect((await call('POST', '/__e2e/session', { body: {} })).json).toEqual({ ok: true, signedIn: true })
+    expect((await call('POST', '/__e2e/session', { body: { clear: true } })).json).toEqual({ ok: true, signedIn: false })
+  })
+
+  it('reports the fixture counts and the signed-in flag', async () => {
+    await call('POST', '/__e2e/session', { body: {} })
+    const res = await call('GET', '/__e2e/state')
+    expect(res.json).toMatchObject({
+      threads: 2, tasks: 4, channels: 2, connectors: 2, approvals: 1, files: 1,
+      schedules: 1, knowledge: 2, resources: 3, signedIn: true,
+    })
+  })
+
+  it('patches the upgrade state', async () => {
+    const res = await call('POST', '/__e2e/upgrade', { body: { status: 'available', latestVersion: '9.9.9' } })
+    expect(res.json.upgrade).toMatchObject({ status: 'available', latestVersion: '9.9.9' })
+  })
+
+  it('404s an unknown control path', async () => {
+    const res = await call('GET', '/__e2e/nope')
+    expect(res.status).toBe(404)
+    expect(res.json.code).toBe('not_found')
+  })
+})
+
+describe('fault injection', () => {
+  it('answers the injected status and code', async () => {
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'forbidden' } })
+    const res = await call('GET', '/api/tasks')
+    expect(res.status).toBe(403)
+    expect(res.json.code).toBe('forbidden')
+  })
+
+  it('defaults an injected failure to 500 internal_error', async () => {
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'server_error', options: { status: undefined } } })
+    const res = await call('GET', '/api/tasks')
+    expect(res.status).toBe(500)
+    expect(res.json.code).toBe('internal_error')
+  })
+
+  it('returns the empty shape for the route and {} for one without a shape', async () => {
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'empty' } })
+    expect((await call('GET', '/api/tasks')).json).toEqual({ tasks: [] })
+
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/healthz', mode: 'empty' } })
+    expect((await call('GET', '/healthz')).json).toEqual({})
+  })
+
+  it('delays a reply for the configured time', async () => {
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'timeout', options: { delayMs: 20 } } })
+    const res = await call('GET', '/api/tasks')
+    expect(res.status).toBe(200)
+    expect(res.json).toEqual({})
+  })
+
+  it('really cuts the connection for a drop', async () => {
+    await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'drop' } })
+    await expect(fetch(url('/api/tasks'))).rejects.toThrow()
+  })
+
+  it('404s an unmatched route and records it', async () => {
+    const res = await call('GET', '/api/not-a-route')
+    expect(res.status).toBe(404)
+    expect(res.json.code).toBe('not_found')
+    expect(stub.state.requests.at(-1)).toMatchObject({ method: 'GET', path: '/api/not-a-route', status: 404 })
+  })
+})
+
+describe('server plumbing', () => {
+  it('turns a throwing handler into a 500 machine code', async () => {
+    const res = await call('POST', '/__e2e/scenario', { body: { routeKey: '/api/tasks', mode: 'explode' } })
+    expect(res.status).toBe(500)
+    expect(res.json.code).toBe('internal_error')
+    expect(res.json.detail).toContain('unknown scenario mode')
+  })
+
+  it('refuses a body past 40 MB instead of buffering it', async () => {
+    const body = Buffer.alloc(40 * 1024 * 1024 + 1)
+    const res = await fetch(url('/api/threads'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    }).catch((error) => ({ failure: error }))
+    // The handler rejects and destroys the socket; the client may see either a
+    // 500 or a reset. Both are the refusal, and neither is a buffered 40 MB.
+    if (res.failure) expect(String(res.failure)).toMatch(/fetch failed|socket|reset|ECONNRESET/i)
+    else expect(res.status).toBeGreaterThanOrEqual(500)
+  })
+
+  it('refuses a second stub on a port that is already bound', async () => {
+    await expect(startStub({ port: stub.port })).rejects.toThrow()
+  })
+
+  it('keeps an SSE stream open and replays history on reconnect', async () => {
+    const stream = await openSseStream('/api/threads/thread-1/events?since=0')
+    expect(stream.status).toBe(200)
+    expect(stream.headers['content-type']).toContain('text/event-stream')
+    await waitForChunk(stream, ': connected')
+
+    await call('POST', '/__e2e/sse', { body: { channel: 'thread:thread-1', event: 'message', data: { ID: 'm-live' } } })
+    await waitForChunk(stream, 'm-live')
+    stream.close()
+  })
+
+  it('names every route it answers, for the contract spec', () => {
+    const keys = routeKeys()
+    expect(keys).toContain('GET ^\\/healthz$')
+    expect(keys.filter((k) => k.startsWith('POST ')).length).toBeGreaterThan(20)
+  })
+})
+
+describe('request parsing', () => {
+  it('reads a quoted boundary as well as a bare one', () => {
+    const body = Buffer.from(
+      '--q1\r\nContent-Disposition: form-data; name="note"\r\n\r\nhello\r\n--q1--\r\n',
+    )
+    expect(parseMultipart(body, 'multipart/form-data; boundary="q1"').fields).toEqual({ note: 'hello' })
+    expect(parseMultipart(body, 'multipart/form-data; boundary=q1').fields).toEqual({ note: 'hello' })
+  })
+
+  it('returns nothing when the content type carries no boundary', () => {
+    expect(parseMultipart(Buffer.from('x'), 'multipart/form-data')).toEqual({ fields: {}, files: [] })
+    expect(parseMultipart(Buffer.from('x'), undefined)).toEqual({ fields: {}, files: [] })
+  })
+
+  it('stops at a truncated part instead of inventing fields', () => {
+    const noHeaders = Buffer.from('--b1\r\ncontent without a header terminator')
+    expect(parseMultipart(noHeaders, 'multipart/form-data; boundary=b1')).toEqual({ fields: {}, files: [] })
+
+    const noDelimiter = Buffer.from('--b1\r\nContent-Disposition: form-data; name="a"\r\n\r\nvalue')
+    expect(parseMultipart(noDelimiter, 'multipart/form-data; boundary=b1')).toEqual({ fields: {}, files: [] })
+  })
+
+  it('keeps a part whose disposition carries no name', () => {
+    const body = Buffer.from('--b2\r\nContent-Disposition: form-data\r\n\r\nbare\r\n--b2--\r\n')
+    expect(parseMultipart(body, 'multipart/form-data; boundary=b2').fields).toEqual({ '': 'bare' })
+  })
+
+  it('decodes cookie values and skips fragments without an equals sign', () => {
+    expect(parseCookies(undefined)).toEqual({})
+    expect(parseCookies('flag; ab_session=e2e-session')).toEqual({ ab_session: 'e2e-session' })
+    expect(parseCookies('name=a%20b')).toEqual({ name: 'a b' })
+  })
+
+  it('treats an unparsable JSON body as an empty object', async () => {
+    const res = await call('POST', '/api/threads', { body: 'not json', headers: { 'content-type': 'application/json' } })
+    expect(res.json.Title).toBe('Untitled')
+  })
+})
+
+describe('routes whose fallbacks a socket request cannot reach', () => {
+  const ctx = (path, method = 'GET') => ({ method, path, query: new URLSearchParams(''), headers: {}, body: Buffer.alloc(0), cookies: {} })
+
+  it('opens an event stream with since=0 when the query omits it', () => {
+    for (const [path, channel] of [
+      ['/api/threads/thread-1/events', 'thread:thread-1'],
+      ['/api/tasks/task-1/events', 'task:task-1'],
+      ['/api/sandboxes/events', 'sandbox'],
+      ['/api/router/events', 'router'],
+    ]) {
+      const result = route(stub.state, ctx(path))
+      expect(result.sse).toMatchObject({ channel, since: 0 })
+    }
+  })
+
+  it('answers an empty message list for a thread without a stored bucket', () => {
+    delete stub.state.fixtures.messages['thread-2']
+    expect(route(stub.state, ctx('/api/threads/thread-2')).json.messages).toEqual([])
+  })
+
+  it('answers an empty exec list for a lease that never ran anything', () => {
+    stub.state.fixtures.sandboxes.leases.push({ id: 'sandbox-9', provider: 'docker', state: 'ready' })
+    expect(route(stub.state, ctx('/api/sandboxes/sandbox-9')).json.execs).toEqual([])
+  })
+
+  it('resolves a package for an agent with no bindings and no names', () => {
+    const agent = stub.state.fixtures.resources.find((r) => r.id === 'resource-1')
+    delete agent.kind_config
+    expect(route(stub.state, ctx('/api/resources/resource-1/distribution')).json).toMatchObject({
+      agent_name: 'planner', mcp: [], skills: [], unresolved: [],
+    })
+
+    agent.name = ''
+    delete agent.display_name
+    const unnamed = route(stub.state, ctx('/api/resources/resource-1/distribution')).json
+    expect(unnamed).toMatchObject({ agent_name: '', agent_display_name: '' })
+  })
+
+  it('refuses a retry on a channel that has no delivery rows at all', () => {
+    const result = route(stub.state, ctx('/api/channels/nope/deliveries/d-1/retry', 'POST'))
+    expect(result).toMatchObject({ status: 404, json: { code: 'delivery_not_found' } })
+  })
+
+  it('accepts `path` as the scenario key as well as routeKey', async () => {
+    await call('POST', '/__e2e/scenario', { body: { path: '/api/tasks', mode: 'empty' } })
+    expect((await call('GET', '/api/tasks')).json).toEqual({ tasks: [] })
+  })
+
+  it('fills in the default status, code and delay of a bare preset', () => {
+    stub.state.scenarios.set('/api/tasks', { kind: 'fail' })
+    expect(route(stub.state, ctx('/api/tasks'))).toMatchObject({ status: 500, json: { code: 'internal_error' } })
+
+    stub.state.scenarios.set('/api/tasks', { kind: 'delay' })
+    expect(route(stub.state, ctx('/api/tasks'))).toEqual({ delay: 5000 })
+  })
+})
+
+describe('the request handler on its own', () => {
+  function fakeRes(overrides = {}) {
+    return {
+      status: null,
+      headers: null,
+      body: '',
+      writeHead(status, headers) {
+        this.status = status
+        this.headers = headers
+      },
+      end(chunk) {
+        this.body = chunk === undefined ? '' : String(chunk)
+      },
+      ...overrides,
+    }
+  }
+
+  function fakeReq({ url = '/api/tasks', method = 'GET', body = '' } = {}) {
+    const req = new EventEmitter()
+    req.url = url
+    req.method = method
+    req.headers = {}
+    req.destroy = () => { req.destroyed = true }
+    process.nextTick(() => {
+      if (body) req.emit('data', Buffer.from(body))
+      req.emit('end')
+    })
+    return req
+  }
+
+  it('falls back to / when the request carries no url', async () => {
+    const res = fakeRes()
+    await handle(stub.state, fakeReq({ url: '' }), res)
+    expect(res.status).toBe(404)
+    expect(JSON.parse(res.body)).toEqual({ code: 'not_found' })
+    expect(stub.state.requests.some((r) => r.path === '/')).toBe(false)
+  })
+
+  it('drops a delayed reply whose client already went away', async () => {
+    stub.state.scenarios.set('/api/tasks', { kind: 'delay', delayMs: 5 })
+    for (const res of [fakeRes({ writableEnded: true }), fakeRes({ destroyed: true })]) {
+      await handle(stub.state, fakeReq(), res)
+      expect(res.status).toBeNull()
+    }
+  })
+
+  it('does not try to answer once the response is finished when a handler throws', async () => {
+    const explode = () => fakeReq({ url: '/__e2e/scenario', method: 'POST', body: JSON.stringify({ routeKey: '/api/tasks', mode: 'explode' }) })
+    for (const res of [fakeRes({ writableEnded: true }), fakeRes({ destroyed: true })]) {
+      await handle(stub.state, explode(), res)
+      expect(res.status).toBeNull()
+    }
+  })
+
+  it('writes the delayed empty object when the client is still there', async () => {
+    stub.state.scenarios.set('/api/tasks', { kind: 'delay', delayMs: 1 })
+    const res = fakeRes()
+    await handle(stub.state, fakeReq(), res)
+    expect(res.status).toBe(200)
+    expect(res.body).toBe('{}')
+  })
+})

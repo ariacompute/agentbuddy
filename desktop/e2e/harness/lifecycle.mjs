@@ -140,7 +140,13 @@ export function instanceHandshake(port, token, timeoutMs = 1500) {
     const done = (value) => { socket.destroy(); resolve(value) }
     socket.setTimeout(timeoutMs)
     socket.once('error', reject)
-    socket.once('timeout', () => reject(new Error('single-instance handshake timed out')))
+    socket.once('timeout', () => {
+      // Destroy before rejecting: a live socket left behind keeps the caller's
+      // event loop (and the stub's `close()`) waiting on a connection nobody
+      // will ever finish.
+      socket.destroy()
+      reject(new Error('single-instance handshake timed out'))
+    })
     socket.on('data', (chunk) => {
       buffer += chunk.toString()
       if (buffer.includes('\n')) done(buffer.split('\n')[0].trim())

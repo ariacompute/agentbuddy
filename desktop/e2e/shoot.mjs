@@ -15,23 +15,30 @@
 // .cmd/.sh difference in node_modules/.bin.
 import { fileURLToPath } from 'node:url'
 import { startVitest } from 'vitest/node'
+import { runAsExit } from './harness/entry.mjs'
 
-// --- live backend wiring -----------------------------------------------------
-process.env.E2E_BACKEND = 'live'
+/** Runs only the screenshot spec and returns the exit code (2 = missing input). */
+export async function runShoot({
+  env = process.env,
+  start = startVitest,
+  report = console.error,
+} = {}) {
+  env.E2E_BACKEND = 'live'
 
-if (!process.env.E2E_SERVER_URL) {
-  console.error('[shoot] E2E_SERVER_URL is required (the real agenthub base URL).')
-  process.exit(2)
+  if (!env.E2E_SERVER_URL) {
+    report('[shoot] E2E_SERVER_URL is required (the real agenthub base URL).')
+    return 2
+  }
+  if (!env.E2E_LIVE_EMAIL || !env.E2E_LIVE_PASSWORD) {
+    report('[shoot] E2E_LIVE_EMAIL and E2E_LIVE_PASSWORD are required (no defaults).')
+    return 2
+  }
+
+  const config = fileURLToPath(new URL('./vitest.config.js', import.meta.url))
+  const vitest = await start('test', ['screenshots'], { config, run: true })
+  const failed = vitest?.state?.getCountOfFailedTests?.() ?? 0
+  await vitest.close()
+  return failed > 0 ? 1 : 0
 }
 
-// Login account — supplied via environment only (no committed defaults).
-if (!process.env.E2E_LIVE_EMAIL || !process.env.E2E_LIVE_PASSWORD) {
-  console.error('[shoot] E2E_LIVE_EMAIL and E2E_LIVE_PASSWORD are required (no defaults).')
-  process.exit(2)
-}
-
-const config = fileURLToPath(new URL('./vitest.config.js', import.meta.url))
-const vitest = await startVitest('test', ['screenshots'], { config, run: true })
-const failed = vitest?.state?.getCountOfFailedTests?.() ?? 0
-await vitest?.close()
-process.exit(failed > 0 ? 1 : 0)
+await runAsExit(import.meta.url, runShoot)

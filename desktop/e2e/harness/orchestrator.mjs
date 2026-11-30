@@ -223,7 +223,7 @@ export async function setup() {
     try {
       await waitForHttp(`${cfg.driverUrl}/status`, { timeoutMs: cfg.startupMs })
     } catch (error) {
-      const tail = (driver?.log || []).join('').trim()
+      const tail = driver.log.join('').trim()
       throw new Error(
         `${error.message}\n` +
         `tauri-driver did not start. command=${command} args=${JSON.stringify(args)}\n` +

@@ -117,9 +117,15 @@ make e2e-live
 
 `make test` (web Vitest + release-script Vitest + cargo test) and the web/desktop 100%
 coverage gates **are unaffected**: `desktop/vitest.config.js` only matches
-`tests/**/*.spec.js` and `scripts/**/*.mjs`, and `web/vite.config.js` only matches
-`src/**`. This project's `e2e/**` falls outside both, and its own `coverage.enabled =
-false`.
+`tests/**/*.spec.js`, and `web/vite.config.js` only matches `src/**`.
+
+The harness *itself* is gated separately: `desktop/vitest.config.js` includes
+`e2e/**/*.mjs` (the stub, the error contract, `harness/`, `driver/` and the two
+launchers) and those specs run in-process — a real loopback stub, real short-lived
+child processes, and injected `fetch` / `spawn` for the branches a socket cannot
+reach. `e2e/specs/**` stays out of it, and this directory's own
+`vitest.config.js` still sets `coverage.enabled = false`: measured while driving a
+real binary it would describe neither this code nor the app.
 
 ## Environment variables
 
@@ -322,8 +328,10 @@ hanging until the 120s startup timeout). Set `E2E_DRIVER_URL` to manage the driv
 4. On Windows the journeys run only with `E2E_ALLOW_BEST_EFFORT=1`, and the report says
    `authoritative: false`: nothing local can be mistaken for the Linux result.
 5. `make test`, `cd web && bun run test:coverage`, and `cd desktop && bun run
-   test:coverage` all remain unchanged (statement / line / branch / function 100%),
-   and the two coverage configs enforce those four numbers with `thresholds`.
+   test:coverage` are green with statement / line / branch / function at 100%. The
+   desktop gate now also instruments this directory's support modules
+   (`e2e/**/*.mjs`) through the in-process specs described above; `e2e/specs` stays
+   outside it.
 6. The stub's machine codes are an executable contract, not a comment. A non-agent
    distribution is `400 invalid_kind`, an unknown record is `404 not_found`, on GET and
    POST alike. `contract/error-contract.mjs` is the single table the stub routes and both

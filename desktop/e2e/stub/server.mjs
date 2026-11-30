@@ -43,6 +43,60 @@ function writeEmpty(res, status, headers = {}) {
 }
 
 /**
+ * One request end to end. Exported so the branches a socket cannot reach — an
+ * empty `req.url`, a reply abandoned during a delay — are exercised in-process
+ * with a fake req/res instead of through a real connection.
+ */
+export async function handle(state, req, res) {
+  let status = 200
+  try {
+    const url = new URL(req.url || '/', 'http://stub.local')
+    const body = req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : await readBody(req)
+    const cookies = parseCookies(req.headers.cookie)
+    const ctx = {
+      method: req.method,
+      path: url.pathname,
+      query: url.searchParams,
+      headers: req.headers,
+      body,
+      cookies,
+      signedIn: cookies.ab_session === 'e2e-session' && state.sessions.has('e2e-session'),
+    }
+    const isControl = ctx.path === '/__e2e' || ctx.path.startsWith('/__e2e/')
+    const result = isControl ? control(state, ctx) : route(state, ctx)
+
+    if (result.drop) {
+      req.destroy()
+      return
+    }
+    if (result.delay) {
+      await new Promise((done) => setTimeout(done, result.delay))
+      if (res.writableEnded || res.destroyed) return
+      writeJson(res, 200, {})
+      status = 200
+    } else if (result.sse) {
+      status = 200
+      openSse(state, result.sse.channel, req, res, result.sse.since, result.sse.defaultEvent)
+    } else if (result.raw !== undefined) {
+      status = result.status
+      res.writeHead(status, result.headers)
+      res.end(result.raw)
+    } else if (result.status === 204 || result.body === '') {
+      status = 204
+      writeEmpty(res, 204, result.headers)
+    } else {
+      status = result.status
+      writeJson(res, status, result.json, result.headers)
+    }
+  } catch (error) {
+    status = 500
+    if (!res.writableEnded && !res.destroyed) writeJson(res, 500, { code: 'internal_error', detail: error.message })
+  } finally {
+    if (req.url) recordRequest(state, { method: req.method, url: req.url }, status)
+  }
+}
+
+/**
  * Starts the stub. `port=0` picks a free port so parallel runs cannot clash.
  * Returns the state object too, so an in-process contract spec can assert on
  * fixtures without going through HTTP.
@@ -50,54 +104,7 @@ function writeEmpty(res, status, headers = {}) {
 export function startStub({ port = 0, host = '127.0.0.1' } = {}) {
   return new Promise((resolve, reject) => {
     const state = createState()
-    const server = http.createServer(async (req, res) => {
-      let status = 200
-      try {
-        const url = new URL(req.url || '/', `http://${host}`)
-        const body = req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : await readBody(req)
-        const cookies = parseCookies(req.headers.cookie)
-        const ctx = {
-          method: req.method,
-          path: url.pathname,
-          query: url.searchParams,
-          headers: req.headers,
-          body,
-          cookies,
-          signedIn: cookies.ab_session === 'e2e-session' && state.sessions.has('e2e-session'),
-        }
-        const isControl = ctx.path === '/__e2e' || ctx.path.startsWith('/__e2e/')
-        const result = isControl ? control(state, ctx) : route(state, ctx)
-
-        if (result.drop) {
-          req.destroy()
-          return
-        }
-        if (result.delay) {
-          await new Promise((done) => setTimeout(done, result.delay))
-          if (res.writableEnded || res.destroyed) return
-          writeJson(res, 200, {})
-          status = 200
-        } else if (result.sse) {
-          status = 200
-          openSse(state, result.sse.channel, req, res, result.sse.since, result.sse.defaultEvent)
-        } else if (result.raw !== undefined) {
-          status = result.status || 200
-          res.writeHead(status, result.headers || {})
-          res.end(result.raw)
-        } else if (result.status === 204 || result.body === '') {
-          status = 204
-          writeEmpty(res, 204, result.headers || {})
-        } else {
-          status = result.status || 200
-          writeJson(res, status, result.json === undefined ? {} : result.json, result.headers || {})
-        }
-      } catch (error) {
-        status = 500
-        if (!res.writableEnded && !res.destroyed) writeJson(res, 500, { code: 'internal_error', detail: error.message })
-      } finally {
-        if (req.url) recordRequest(state, { method: req.method, url: req.url }, status)
-      }
-    })
+    const server = http.createServer((req, res) => handle(state, req, res))
     server.once('error', reject)
     server.listen(port, host, () => {
       const actual = server.address().port
