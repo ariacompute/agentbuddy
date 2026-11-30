@@ -19,8 +19,10 @@ const formError = ref(null)
 const listError = ref(null)
 const saving = ref(false)
 
+const DEFAULT_SIGNING_KEY_ENV = 'AGENTBUDDY_CHANNEL_SIGNING_KEY'
+
 const form = ref({
-  name: '', kind: 'slack', threadId: '', signingKeyEnv: '', destination: '', participants: '',
+  name: '', kind: 'slack', threadId: '', signingKeyEnv: DEFAULT_SIGNING_KEY_ENV, destination: '', participants: '',
 })
 
 const types = ['slack', 'teams', 'telegram', 'sms']
@@ -33,14 +35,14 @@ async function save() {
       name: form.value.name,
       kind: form.value.kind,
       threadId: form.value.threadId || undefined,
-      signingKeyEnv: form.value.signingKeyEnv || undefined,
+      signingKeyEnv: form.value.signingKeyEnv.trim() || DEFAULT_SIGNING_KEY_ENV,
       destination: form.value.destination || undefined,
       participants: form.value.participants ? form.value.participants.split(',').map((s) => s.trim()) : [],
     }
     await createChannel(payload)
     await workbench.refreshChannels()
     showForm.value = false
-    form.value = { name: '', kind: 'slack', threadId: '', signingKeyEnv: '', destination: '', participants: '' }
+    form.value = { name: '', kind: 'slack', threadId: '', signingKeyEnv: DEFAULT_SIGNING_KEY_ENV, destination: '', participants: '' }
   } catch (e) {
     formError.value = e.code
   } finally {

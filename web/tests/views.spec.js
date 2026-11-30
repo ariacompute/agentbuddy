@@ -1074,6 +1074,47 @@ describe('ChannelsView', () => {
     expect(listChannels).toHaveBeenCalled()
   })
 
+  it('sends a valid default signing key env when the field is left alone', async () => {
+    createChannel.mockResolvedValue({})
+    const { wrapper } = mountWith(ChannelsView, { stubs })
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('Add channel')).trigger('click')
+    await nextTick()
+    const inputs = wrapper.findAll('.field input')
+    expect(inputs[2].element.value).toBe('AGENTBUDDY_CHANNEL_SIGNING_KEY')
+    await inputs[0].setValue('Default key')
+    await wrapper.findAll('button').find((b) => b.text() === 'Create').trigger('click')
+    await flushPromises()
+
+    expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Default key', signingKeyEnv: 'AGENTBUDDY_CHANNEL_SIGNING_KEY',
+    }))
+
+    // A successful save resets the form; the next dialog must not start empty again.
+    await wrapper.findAll('button').find((b) => b.text().includes('Add channel')).trigger('click')
+    await nextTick()
+    expect(wrapper.findAll('.field input')[2].element.value).toBe('AGENTBUDDY_CHANNEL_SIGNING_KEY')
+  })
+
+  it('falls back to the default signing key env when the operator clears the field', async () => {
+    createChannel.mockResolvedValue({})
+    const { wrapper } = mountWith(ChannelsView, { stubs })
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('Add channel')).trigger('click')
+    await nextTick()
+    const inputs = wrapper.findAll('.field input')
+    await inputs[0].setValue('Cleared key')
+    await inputs[2].setValue('')
+    await wrapper.findAll('button').find((b) => b.text() === 'Create').trigger('click')
+    await flushPromises()
+
+    expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Cleared key', signingKeyEnv: 'AGENTBUDDY_CHANNEL_SIGNING_KEY',
+    }))
+  })
+
   it('keeps the dialog open and shows the reason when the save is rejected', async () => {
     listChannels.mockResolvedValue({ channels: [], deliveries: {} })
     createChannel.mockRejectedValue(Object.assign(new Error('nope'), { code: 'channel_signature_invalid' }))
