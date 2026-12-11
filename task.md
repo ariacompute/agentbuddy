@@ -2896,3 +2896,47 @@ Windows 杀掉，进程还没跑到 harness（tauri-apps/tauri#13419，源自 PR
 `ci.yml` 的 Windows 步骤加注释。
 
 - 未提交。
+
+## M65 — 修 CI `cargo test`（windows-latest）的定时断言（bug fix，2026-12-11）
+
+### 1. 现象
+
+M64 让 Windows 的测试 exe 起得来之后，同一 job 红在一条执行节点用例上（Linux 一直绿）：
+
+```
+---- executor::tests::an_unreachable_server_is_reported_and_the_loop_keeps_retrying stdout ----
+
+thread 'executor::tests::an_unreachable_server_is_reported_and_the_loop_keeps_retrying' (3540)
+panicked at src\executor\tests.rs:177:5:
+the failure must be visible:
+```
+
+`assert!` 的文案把 `status.last_error` 打印出来，冒号后面是空串——循环跑着，却「看不到」失败。
+
+### 2. 根因
+
+用例在 `apply()` 之后固定睡 300ms，再读 `last_error` 要求它 `starts_with("unreachable")`，前提是
+「睡够了，第一次 enroll 一定已经失败并被记下」。这只在「拒绝一条 loopback 连接快于 300ms」的宿主上成立：
+Linux 立即回 `ECONNREFUSED`，Windows runner 上要久得多（同一循环的上界是
+`proxy::CONNECT_TIMEOUT = 10s` 与 enroll 的 20s 请求超时）。睡醒时失败还没落地，读到的是
+`apply()` 刚清空的空串，断言看起来就像「循环把错误吞了」。同类问题在 web 侧有明文规矩
+（用 `vi.waitFor` 等效果），Rust 侧原来只是靠睡。
+
+### 3. 修复
+
+`desktop/src-tauri/src/executor/tests.rs`：把「睡固定时长再看一眼」换成**有界轮询等效果**——每
+20ms 读一次 `status()`，最长 15s（覆盖 `CONNECT_TIMEOUT` 这条最坏路径），条件满足即退。断言与
+失败文案不变；另加一条 `running` 仍为真的断言，把用例名字里的「keeps retrying」也钉住：一次
+enroll 失败不该把循环停掉。
+
+### 4. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `rustfmt --edition 2021 --emit stdout desktop/src-tauri/src/executor/tests.rs` | 解析通过（exit 0） |
+| `cargo test` | 本机未执行：缺 `webkit2gtk-4.1` / `gtk+-3.0` 等系统包（同 M64）；执行证据交 CI 的 Linux 与 windows-latest 两个矩阵 |
+| 逻辑 | Linux 上拒绝连接仍在毫秒级落地，轮询第一轮即退出，用例时长与改动前相同 |
+
+文档：`AGENTS.md` 的 Rust 测试段补「异步用例等效果，不等固定时长」。
+
+- 未提交。

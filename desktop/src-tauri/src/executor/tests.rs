@@ -171,14 +171,22 @@ async fn an_unreachable_server_is_reported_and_the_loop_keeps_retrying() {
 
     executor.apply().await;
     assert!(executor.status().running, "the loop runs even when the server is down");
-    // Give the first enrollment attempt time to fail and be recorded.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let status = executor.status();
+    // Wait for the failure itself, not for a fixed delay: how long a refused
+    // loopback connect takes is the host's business, and a Windows runner has been
+    // seen to need more than any sleep picked here — the assertion then read a
+    // still-empty `last_error` and failed as if the loop had swallowed the error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let mut status = executor.status();
+    while !status.last_error.starts_with("unreachable") && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        status = executor.status();
+    }
     assert!(
         status.last_error.starts_with("unreachable"),
         "the failure must be visible: {}",
         status.last_error
     );
+    assert!(status.running, "a failed enrollment must not stop the loop");
     executor.stop().await;
     let _ = std::fs::remove_dir_all(&root);
 }

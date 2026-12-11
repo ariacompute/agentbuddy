@@ -340,6 +340,10 @@ desktop/
   纯逻辑用例（i18n 表、托盘映射、会话存取、执行节点的白名单/根目录/超时/截断、通知深链的入队/取用/转义）
   不依赖 AppHandle，在 CI 上一跑即知。`i18n/copy.rs` 用 `include_str!` 读 `web/src/lib/languages.js` 钉住 13 语代码集，
   改语言清单会在此处报错。
+  **异步用例等效果，不等固定时长**：断言依赖网络或调度落地时（如 `executor/tests.rs` 的
+  `unreachable` 用例）用有界轮询读状态，`tokio::time::sleep` 只作退避间隔。固定 300ms 在
+  Windows runner 上等不到失败落地，断言就把「还没发生」读成「没发生」——与 web 侧「用
+  `vi.waitFor` 等效果」是同一条规矩。
   **CI 跑 `cargo test` 前必须先 `make icons`**：`tauri::generate_context!` 在编译期读 `icons/`，
   而该目录被 gitignore，缺了连 `cargo check` 都过不去（`make desktop-test` / `make desktop-check`
   已依赖 `icons`，裸 `cargo test` 不会代劳）。
