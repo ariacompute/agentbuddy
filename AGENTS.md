@@ -329,7 +329,13 @@ desktop/
 - **测试**：脚本走 `cd desktop && bun run test`（Vitest，无需 Rust 工具链，CI 的 `scripts` job）；
   Rust 走 `cd desktop/src-tauri && cargo test`，CI 的 **Linux 与 windows-latest 两个矩阵都实跑**
   （Windows 侧因此真正执行 `procgroup_windows.rs` 与 `start_kill` 兜底，另有 `#[cfg(windows)]`
-  的超时清场用例）。本机 Windows 若没有 MSVC 工具链、或测试二进制缺 Tauri 原生入口起不来，
+  的超时清场用例）。Windows 的测试二进制能起来靠 `build.rs`：应用清单（激活 ComCtl32 v6，
+  Tauri 需要的 `TaskDialogIndirect` 只在 v6 里）由 tauri-build 2.7 **只**嵌进 `[[bin]]`，
+  lib 单测 exe 因此缺清单，Windows 在加载期就以 `0xc0000139 STATUS_ENTRYPOINT_NOT_FOUND`
+  退出、一条用例都跑不到（tauri-apps/tauri#13419）。现在 `build.rs` 在 Windows/MSVC 目标上
+  关掉 tauri-build 的清单，改用 `cargo:rustc-link-arg` 把 `desktop/src-tauri/windows-app-manifest.xml`
+  （tauri-build 2.7.4 默认清单的逐字节副本）链进**所有**链接目标；tauri-build 2.8 起上游自己
+  这么做（#16320），届时文件与 build.rs 里的分支可一并删除。本机 Windows 若缺 MSVC 工具链，
   退回 `cargo check --all-targets` / `cargo test --no-run` 做编译校验，并在结论里如实标注未执行。
   纯逻辑用例（i18n 表、托盘映射、会话存取、执行节点的白名单/根目录/超时/截断、通知深链的入队/取用/转义）
   不依赖 AppHandle，在 CI 上一跑即知。`i18n/copy.rs` 用 `include_str!` 读 `web/src/lib/languages.js` 钉住 13 语代码集，
@@ -415,8 +421,9 @@ desktop/
   深链 `/settings` 复用 `tap` → `window.location.hash`；每版本只发一次，跳过版本不再提醒。
 - **测试**：选源 / semver / 平台映射 / 24h 到期 / 跳过 / 失败回落均为不依赖 `AppHandle` 的
   inline tests；`web/tests/upgrade.spec.js` 用真 `api.js` + stub fetch 覆盖正常与异常双路径。
-  CI 的 Linux 与 windows-latest 都实跑 `cargo test`（Windows 侧含执行节点超时清场用例）；
-  本机 Windows 若测试二进制起不来，只用 `cargo check --all-targets` / `cargo test --no-run`
+  CI 的 Linux 与 windows-latest 都实跑 `cargo test`（Windows 侧含执行节点超时清场用例；测试二进制
+  能启动靠 `build.rs` 把应用清单链进所有 target，见「执行节点」一节的说明）；
+  本机 Windows 若缺 MSVC 工具链，只用 `cargo check --all-targets` / `cargo test --no-run`
   做编译校验，并如实标注「未执行」。
 
 ## 常用命令

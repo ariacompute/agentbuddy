@@ -2840,3 +2840,59 @@ P3-5（重跑截图）不在本轮范围。
 `releasenotes*.md` 补 v1.9.0 拓扑条目并刷新计数。
 
 - 未提交。
+
+## M64 — 修 CI `cargo test`（windows-latest）0xc0000139（bug fix，2026-12-11）
+
+### 1. 现象
+
+`ci.yml` 的 desktop 矩阵 Linux 绿、windows-latest 红，编译成功但一条用例都没跑：
+
+```
+Running unittests src\lib.rs (target\debug\build\AgentBuddy\...\out\agentbuddy_desktop_lib-...exe)
+error: test failed, to rerun pass `--lib`
+Caused by:
+  process didn't exit successfully: ... (exit code: 0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND)
+```
+
+### 2. 根因
+
+Windows 依据可执行文件内嵌的应用清单决定加载 ComCtl32 v6 还是 v5，而 Tauri 要用的
+`TaskDialogIndirect` 只在 v6 里导出。`tauri-build` 2.7 用 `cargo:rustc-link-arg-bins` 嵌清单，
+**只作用于 `[[bin]]`**；lib 单元测试的 target kind 仍是 lib，既拿不到 bins 的清单，也不被
+`rustc-link-arg-tests` 覆盖（后者只给 `tests/` 下的集成测试）。于是测试 exe 在加载期就被
+Windows 杀掉，进程还没跑到 harness（tauri-apps/tauri#13419，源自 PR #4383）。
+
+连带后果：AGENTS.md 里「Windows 侧真跑 `procgroup_windows` / `start_kill`」一直是转述上游
+行为，实际一个用例都没执行过；M63 新增的 `#[cfg(windows)]` 超时清场用例同样没跑过。
+
+### 3. 修复
+
+- `desktop/src-tauri/windows-app-manifest.xml`：新增，`tauri-build` 2.7.4
+  `src/windows-app-manifest.xml` 的**逐字节**副本（392 B），清单从此由本仓自己管。
+- `desktop/src-tauri/build.rs`：新增 `run_tauri_build()` 与 `windows_msvc()`。Windows/MSVC
+  **target** 上先用 `WindowsAttributes::new_without_app_manifest()` 关掉 tauri-build 那份
+  bins-only 清单（不关会撞 `CVT1100 duplicate resource: MANIFEST`），再用
+  `cargo:rustc-link-arg=/MANIFEST:EMBED` + `/MANIFESTINPUT:<file>` 把它链进**所有**链接目标：
+  app 二进制、cdylib、测试 exe。是否 Windows 读 `CARGO_CFG_TARGET_OS` / `CARGO_CFG_TARGET_ENV`
+  而不是 `cfg!(windows)`——build script 按 host 编译，交叉编译会判错；GNU 目标完全沿用原路径。
+- `.github/workflows/ci.yml`：Windows 测试步骤补注释，写明它靠 build.rs 的清单才起得来，
+  免得后人把它当成「Windows 跑不了」再退回编译校验。
+
+### 4. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `rustfmt --edition 2021 --check desktop/src-tauri/build.rs` | 通过 |
+| `windows-app-manifest.xml` 与 tauri-build 2.7.4 原件 | `md5sum` 一致（392 B，含结尾换行） |
+| `cargo test` / `cargo check --all-targets` | 本机未执行：缺 `webkit2gtk-4.1` / `gtk+-3.0` / `dbus-1` 等系统包，`sudo` 需口令；执行证据交 CI 的 windows-latest 矩阵 |
+| Linux 行为 | `windows_msvc()` 为假，build.rs 仍走 `tauri_build::build()`，清单与链接参数不生效 |
+
+上游修法：`tauri-build` 2.8.0（2026-11-28，#16320）改用 `compile_for_everything`，自动把资源
+链进所有 target。本仓退役该 workaround 的条件是 build-dependency 升到 2.8——它会带
+`tauri-utils` 2.11 与 MSRV 1.92，而 `tauri` 2.12.5 仍要求 `~2.10.2`，需要与 tauri 一起评估；
+届时删掉 `windows-app-manifest.xml` 与 build.rs 里的分支即可。
+
+文档：`AGENTS.md` 的「测试」两处措辞改为「Windows 真跑 + 起得来的原因」；
+`ci.yml` 的 Windows 步骤加注释。
+
+- 未提交。

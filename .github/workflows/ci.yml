@@ -9,9 +9,9 @@
 #   • desktop  → `cargo test` plus a line-coverage ratchet under desktop/src-tauri
 #   • e2e      → desktop/e2e: drives the real debug desktop binary through
 #                tauri-driver + WebKitWebDriver against a deterministic stub.
-#                Linux only: this is the authoritative full run; on Windows the
-#                Tauri native test entry cannot launch (see AGENTS.md). The job
-#                also sets E2E_REQUIRE_DESKTOP=1, so a run where preflight
+#                Linux only: this is the authoritative full run; Windows would
+#                need msedgedriver wired up, which this workflow does not do. The
+#                job also sets E2E_REQUIRE_DESKTOP=1, so a run where preflight
 #                skipped every desktop suite fails instead of reporting green.
 #   • contract-live → checks out agenthub, starts it against a postgres:16
 #                service, and runs the cross-repo error contract with
@@ -183,6 +183,12 @@ jobs:
           cargo install cargo-llvm-cov --locked
           cargo llvm-cov --summary-only --fail-under-lines 88 | tee desktop-coverage.log
 
+      # Windows runs the suite as well; it is the only host that executes the
+      # Windows-only cleanup branch. The test exe starts because build.rs links
+      # the application manifest into every target of the package — tauri-build
+      # only does that for the app binary today, and a test exe without it dies
+      # at load with STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139) before a single
+      # test runs.
       - name: Cargo test (Windows)
         if: matrix.os != 'ubuntu-22.04'
         working-directory: desktop/src-tauri
