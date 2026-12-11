@@ -289,6 +289,8 @@ export function subscribeThreadEvents(id, sinceOrHandlers, maybeHandlers = {}) {
 
 export const listTasks = () => get('/api/tasks')
 export const getTask = (id) => get(`/api/tasks/${id}`)
+/** One task's trace spans: `{ spans }`. The topology graph draws flow edges from them. */
+export const getTaskSpans = (id) => get(`/api/tasks/${id}/spans`)
 export const cancelTask = (id) => post(`/api/tasks/${id}/cancel`)
 export const resumeTask = (id, answer) => post(`/api/tasks/${id}/resume`, { answer })
 /**

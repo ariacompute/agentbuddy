@@ -45,6 +45,7 @@ export const ROUTE_PROBES = [
   { method: 'POST', path: '/api/tasks/task-1/cancel', body: {}, expect: { status: 200, keys: ['ok'] } },
   { method: 'POST', path: '/api/tasks/task-2/resume', body: {}, expect: { status: 200, keys: ['ok'] } },
   { method: 'GET', path: '/api/tasks/task-1', expect: { status: 200, keys: ['id', 'status', 'spans'] } },
+  { method: 'GET', path: '/api/tasks/task-1/spans', expect: { status: 200, keys: ['spans'] } },
 
   // ---- Computers ----------------------------------------------------------
   { method: 'GET', path: '/api/computers', expect: { status: 200, keys: ['computers'] } },

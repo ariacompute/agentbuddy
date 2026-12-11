@@ -47,6 +47,7 @@ web/                        Vue 3 工作台（bun + vite）
   src/views/                16 屏（SchedulesView 含调度水位 / 运行历史 / 触发流 / 策略四区块；
                             FilesView 为共享文件（上传 / 列表 / 下载 / 删除）；
                             KnowledgeView 为只读知识片段列表；
+                            OrgView 为「目录 / 拓扑」两标签（拓扑面板见下文「拓扑面板」）；
                             AbilitiesView 把 MCP / Skill 绑定到 agent 并下发能力包）
   src/components/           共享组件
   tests/                    Vitest（含 style 单色守卫、copy-fallback 13 语完整性、
@@ -99,6 +100,14 @@ desktop/
 - **文件上限一次会话只读一次**：`filesLimit()`（`src/lib/files-limit.js`）缓存正数 `maxBytes` 并单飞，
   `FilesView.load()` 拿到列表后 `rememberFilesLimit()` 回填；`ThreadView.onAttachPicked()` 在比对前
   `maxBytes <= 0` 时仍会再问一次（选附件早于挂载读取时不能拿 0 当上限）。0 与读取失败永不缓存。
+- **拓扑面板**：`OrgView` 的「拓扑」标签 `v-if` 懒挂载 `components/TopologyPanel.vue`，投影全部在
+  `lib/topology.js`（纯函数：`buildTopology()` / `layout2d()` / `layout3d()` / `edgePath()`），
+  3D 场景在 `lib/topology-three.js`（three 由外部注入，node 里用假 THREE 即可测）。3D 必须
+  `import('three')` 按需分包，2D 不加载；`WebGLRenderer` 拒绝或场景构造抛错都回退 2D 并给出说明。
+  数据 5s 单飞轮询，活跃任务订阅 `subscribeTaskEvents`（`span` 只重拉该任务、`status` 重拉任务并收敛
+  订阅），已完成任务的 span 不重复拉取；卸载清定时器、关 SSE、`dispose()` 场景。因为本仓覆盖率闸门是
+  四项 100%，`topology.js` / `topology-three.js` / `TopologyPanel.vue` 的每条防御分支（null 目录、
+  重复绑定、未知 kind、WebGL 拒绝、3D 分块未加载即卸载）都必须有用例。
 - **测试**：`cd web && bun run test`（Vitest）。**勿用裸 `bun test`**（Bun 原生 runner 不加载
   `vitest.config.js`，无 jsdom 环境）。**vitest 必须由 Node 启动**：`bun run` 只是用 bun 起
   script，`node_modules/.bin/vitest` 的 shebang 是 `#!/usr/bin/env node`；PATH 里没有 node 时

@@ -2597,3 +2597,67 @@ v3 报告（评估对象 `5ef78ad`）的 §8 共 9 条建议，本轮做 1/2/3/4
 
 注：Rust 侧本轮未改动；为跑完整 E2E 执行了 `cargo build --features e2e-isolation`（17.5s，增量）。
 本机残留的那个 `Xvfb :100` 起始于 11:37（本轮之前的外部运行），不是本轮 harness 留下的。
+
+## M60 — 组织页「拓扑」标签：2D SVG + three.js 3D（2026-12-08）
+
+### 1. 目标与边界
+
+`/org` 原本只有目录（分页表格）与技能、预算。本轮在**同一屏**加「目录 / 拓扑」两个标签，把
+「任务真正触达的资产」画成图：2D 手写 SVG 与 3D three.js / WebGL 共用同一份投影。
+
+- **不新增第 17 屏**：路由、侧栏计数、截图编号、16 屏文案都不动；拓扑是 `OrgView` 的第二个标签，
+  `v-if` 懒挂载（离开即卸载，轮询与 SSE 一起停）。
+- 后端不改：`GET /api/resources?limit=0`、`GET /api/tasks`、`GET /api/tasks/{id}/spans`、
+  `GET /api/tasks/{id}/events` 已够用；唯一新增的客户端封装是 `getTaskSpans(id)`。
+
+### 2. 投影（纯函数）
+
+`web/src/lib/topology.js`（与 agenthub 控制台同构）
+
+- `buildTopology({ resources, tasks, spansByTask, scope, windowSize, maxTasks, maxNodes })`
+  - **in-use**：任务自身或其 span 提到的资源成为节点；被用到的 agent 再拉入它绑定的 mcp / skill
+    （反向不展开，避免把无关 agent 拖进来）
+  - **flow 边**：同一任务按 `startAt` 排序后的相邻 span；控制 span（`resourceId` 为空）跳过
+  - 同 `from → to` 合并：flow 优先于 bind、状态取两端 span 中较差者、时间取最新
+  - 目录里已不存在的 id 不造节点；`MAX_TASKS = 50`、`MAX_NODES = 120`
+- `pickTaskWindow()`（`status.timestamp` 降序 + id 破平）、`layout2d()`（六列固定泳道）、
+  `layout3d()`（六簇圆环）、`edgePath()`（二次贝塞尔）、`themeColors()`（暗/亮单色调色板）
+
+`web/src/lib/topology-three.js`：`createTopologyScene(THREE, …)`，three 由调用方注入（node 测试用
+假 THREE）；`WebGLRenderer` 拒绝即返回 `null`。球体承载资源、曲边承载关系、flow 边上的 `Points`
+承载数据流，全部单色。
+
+### 3. 接线
+
+- `components/TopologyPanel.vue`：工具栏三组（平面 / 立体、使用中 / 全部资产、最近 10 / 全部任务）、
+  2D SVG（可 Tab / Enter 打开）、3D canvas（拖拽与方向键旋转、`projectNodes()` 点击拾取、重置视角、
+  回退说明）、资源列表与详情卡、空态与截断提示
+- 数据：5s 单飞轮询；已完成任务的 span 不重复拉取；活跃任务订阅 `subscribeTaskEvents`
+  （`status` 重拉任务并收敛订阅，`span` 只重拉该任务）；卸载清定时器、关 SSE、`dispose()` 场景；
+  `MutationObserver` 跟 `<html data-theme>` 重建配色
+- `views/OrgView.vue`：目录内容包进 `v-if`，拓扑面板懒挂载；目录分页 / 搜索 / 技能 / 预算逻辑不变
+- `lib/api.js`：新增 `getTaskSpans(id)`；`lib/copy/topology-copy.js`（30 键 × 13 语）、
+  `org-copy` 加 `tabCatalog` / `tabTopology` / `tabGroup`（13 语）
+- `style.css`：`--grade-custom`（暗 `#2e2e2e` / 亮 `#a8a8a8`）、`.kind-mark[data-kind='custom']`
+  与 `.topo-*`；3D `import('three')` 单独分包
+
+### 4. 桌面 stub
+
+- `desktop/e2e/stub/routes.mjs`：`GET /api/tasks/{id}/spans` → `{ spans }`（缺失任务 404 `task_not_found`），
+  注册在 `GET /api/tasks/{id}` **之前**
+- `desktop/e2e/contract/route-probes.mjs`：新增一条探针（表序与路由一致，避免 `{id}` 抢先命中）
+- `desktop/e2e/specs/org-channels.spec.js`：新增拓扑旅程（切标签 → 六列 → 节点 → 详情 → 切回目录）
+
+### 5. 验证
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **44 文件 / 1181 用例全绿** |
+| `cd web && bun run test:coverage` | 语句 / 分支 / 函数 / 行 **四项 100%**（含 `topology.js`、`topology-three.js`、`TopologyPanel.vue`） |
+| `cd web && bun run build` | 通过；`three` 独立 chunk 753 kB（gzip 193 kB），2D 不加载 |
+| `cd desktop && bun run test` | 25 文件 / 498 用例全绿（含新的 route-probe 与 stub 路由用例） |
+
+未跑：Playwright / 桌面 E2E 需要 Linux + WebKitGTK + 真实二进制；`screenshots/*/07_Organisation.png`
+仍是旧目录页，需在有运行实例时重跑截图脚本。Rust 侧无改动。
+
+- 未提交、未推送。

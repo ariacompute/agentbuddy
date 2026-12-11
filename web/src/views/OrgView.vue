@@ -7,10 +7,15 @@ import { enumLabel } from '../lib/use-copy.js'
 import { formatBytes, formatDuration, resourceLabel } from '../lib/format.js'
 import { errorMessage } from '../lib/errors.js'
 import PersonaAvatar from '../components/PersonaAvatar.vue'
+import TopologyPanel from '../components/TopologyPanel.vue'
 
 const { t } = useCopy('org')
 const { t: to } = useCopy('ops')
 const workbench = useWorkbenchStore()
+
+// The catalogue is the default view; the topology tab is mounted lazily so its
+// polling and 3D chunk only exist while someone is looking at the graph.
+const tab = ref('catalog')
 
 // The catalogue is read one server-side window at a time: agenthub reports the
 // size of the whole filtered set with each page, so this screen never has to
@@ -211,6 +216,29 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="row row-wrap" role="group" :aria-label="t('tabGroup')">
+      <button
+        class="btn btn-sm"
+        :class="tab === 'catalog' ? 'btn-primary' : 'btn-ghost'"
+        type="button"
+        :aria-pressed="tab === 'catalog'"
+        @click="tab = 'catalog'"
+      >
+        {{ t('tabCatalog') }}
+      </button>
+      <button
+        class="btn btn-sm"
+        :class="tab === 'topology' ? 'btn-primary' : 'btn-ghost'"
+        type="button"
+        :aria-pressed="tab === 'topology'"
+        @click="tab = 'topology'"
+      >
+        {{ t('tabTopology') }}
+      </button>
+    </div>
+
+    <template v-if="tab === 'catalog'">
+
     <section class="card stack">
       <h2 class="card-title">{{ to('resourceTitle') }}</h2>
       <div class="grid grid-2" style="gap:12px">
@@ -318,6 +346,9 @@ onMounted(() => {
         </div>
       </div>
     </section>
+    </template>
+
+    <TopologyPanel v-if="tab === 'topology'" />
 
     <section class="stack">
       <h2 class="card-title">{{ t('budgetTitle') }}</h2>

@@ -23,6 +23,7 @@ import {
   postThreadMessage,
   listTasks,
   getTask,
+  getTaskSpans,
   cancelTask,
   resumeTask,
   clearTasks,
@@ -343,6 +344,8 @@ describe('api endpoint helpers', () => {
     expect(lastCall()[0]).toBe('/api/tasks')
     await getTask('t1')
     expect(lastCall()[0]).toBe('/api/tasks/t1')
+    await getTaskSpans('t1')
+    expect(lastCall()[0]).toBe('/api/tasks/t1/spans')
     await cancelTask('t1')
     expect(lastCall()[0]).toBe('/api/tasks/t1/cancel')
     await resumeTask('t1', 'answer')

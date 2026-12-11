@@ -14,6 +14,7 @@ import { hubCopy } from '../src/lib/copy/hub-copy.js'
 import { abilitiesCopy } from '../src/lib/copy/abilities-copy.js'
 import { opsCopy } from '../src/lib/copy/ops-copy.js'
 import { filesCopy } from '../src/lib/copy/files-copy.js'
+import { topologyCopy } from '../src/lib/copy/topology-copy.js'
 
 // Mirrors agenthub: every language must translate every key, and none may equal
 // the English text. This is what keeps the app from silently falling back to a
@@ -37,6 +38,7 @@ const NAMESPACES = {
   // there would reach the screen without ever tripping this gate.
   ops: opsCopy,
   files: filesCopy,
+  topology: topologyCopy,
 }
 
 const LANGS = ['zh', 'zh-TW', 'es', 'fr', 'de', 'it', 'ru', 'ja', 'ko', 'pt', 'ar', 'hi']

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, cancelDialog, click, confirmDialog, clickContaining, navigateHash,
+  CSS, cancelDialog, click, clickCopy, confirmDialog, clickContaining, navigateHash,
   pageText, remount, step, waitForElement, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { ariaSelector, errorMessage, t } from '../driver/selectors.mjs'
@@ -45,6 +45,26 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
       await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
       await waitFor(async () => (await pageText(wd)).includes(errorMessage('internal_error')), 'resource error')
       await proxy.scenario('POST /api/resources', 'ok')
+    })
+  })
+
+  it('draws the task topology behind the Org screen’s second tab', async () => {
+    await step(wd, 'org-topology', async () => {
+      await openOrg()
+      await clickCopy(wd, 'org', 'tabTopology')
+      await waitForElement(wd, CSS, '.topo-stage', info.timeoutMs)
+      // Six fixed columns come from KINDS, so an empty lane still gets a header.
+      expect((await wd.findAll(CSS, '.topo-column-title')).length).toBe(6)
+      // The stub's task carries spans, so the in-use scope has something to draw.
+      await waitFor(async () => (await wd.findAll(CSS, '.topo-node')).length > 0, 'a topology node', info.timeoutMs)
+      const nodes = await wd.findAll(CSS, '.topo-node')
+      if (nodes.length) {
+        await wd.click(nodes[0])
+        await waitForElement(wd, CSS, '.topo-detail', info.timeoutMs)
+      }
+      // Back to the catalogue: the panel and its polling are unmounted with it.
+      await clickCopy(wd, 'org', 'tabCatalog')
+      await waitForElement(wd, CSS, '.org-grid', info.timeoutMs)
     })
   })
 

@@ -37,6 +37,9 @@ export const orgCopy = {
     pageNext: 'Next',
     pageSize: 'Per page',
     pageRange: '{from}–{to} of {total}',
+    tabCatalog: 'Catalogue',
+    tabTopology: 'Topology',
+    tabGroup: 'Organisation views',
   },
   zh: {
     title: '组织',
@@ -74,6 +77,9 @@ export const orgCopy = {
     pageNext: '下一页',
     pageSize: '每页',
     pageRange: '{from}–{to}，共 {total} 条',
+    tabCatalog: '目录',
+    tabTopology: '拓扑',
+    tabGroup: '视图切换',
   },
   'zh-TW': {
     title: '組織',
@@ -111,6 +117,9 @@ export const orgCopy = {
     pageNext: '下一頁',
     pageSize: '每頁',
     pageRange: '{from}–{to}，共 {total} 筆',
+    tabCatalog: '目錄',
+    tabTopology: '拓撲',
+    tabGroup: '檢視切換',
   },
   es: {
     title: 'Organización',
@@ -148,6 +157,9 @@ export const orgCopy = {
     pageNext: 'Siguiente',
     pageSize: 'Por página',
     pageRange: '{from}–{to} de {total}',
+    tabCatalog: 'Catálogo',
+    tabTopology: 'Topología',
+    tabGroup: 'Vistas de la organización',
   },
   fr: {
     title: 'Vue d’ensemble',
@@ -185,6 +197,9 @@ export const orgCopy = {
     pageNext: 'Suivant',
     pageSize: 'Par page',
     pageRange: '{from}–{to} sur {total}',
+    tabCatalog: 'Répertoire',
+    tabTopology: 'Topologie',
+    tabGroup: 'Vues de l’organisation',
   },
   de: {
     title: 'Übersicht',
@@ -222,6 +237,9 @@ export const orgCopy = {
     pageNext: 'Weiter',
     pageSize: 'Pro Seite',
     pageRange: '{from}–{to} von {total}',
+    tabCatalog: 'Katalog',
+    tabTopology: 'Topologie',
+    tabGroup: 'Ansichten der Organisation',
   },
   it: {
     title: 'Organizzazione',
@@ -259,6 +277,9 @@ export const orgCopy = {
     pageNext: 'Successivo',
     pageSize: 'Per pagina',
     pageRange: '{from}–{to} di {total}',
+    tabCatalog: 'Catalogo',
+    tabTopology: 'Topologia',
+    tabGroup: 'Viste dell’organizzazione',
   },
   ru: {
     title: 'Организация',
@@ -296,6 +317,9 @@ export const orgCopy = {
     pageNext: 'Далее',
     pageSize: 'На страницу',
     pageRange: '{from}–{to} из {total}',
+    tabCatalog: 'Каталог',
+    tabTopology: 'Топология',
+    tabGroup: 'Режимы просмотра',
   },
   ja: {
     title: '組織',
@@ -333,6 +357,9 @@ export const orgCopy = {
     pageNext: '次へ',
     pageSize: '1ページ',
     pageRange: '{total} 件中 {from}–{to}',
+    tabCatalog: 'カタログ',
+    tabTopology: 'トポロジー',
+    tabGroup: '表示の切り替え',
   },
   ko: {
     title: '조직',
@@ -370,6 +397,9 @@ export const orgCopy = {
     pageNext: '다음',
     pageSize: '페이지당',
     pageRange: '{total}개 중 {from}–{to}',
+    tabCatalog: '카탈로그',
+    tabTopology: '토폴로지',
+    tabGroup: '보기 전환',
   },
   pt: {
     title: 'Organização',
@@ -407,6 +437,9 @@ export const orgCopy = {
     pageNext: 'Próximo',
     pageSize: 'Por página',
     pageRange: '{from}–{to} de {total}',
+    tabCatalog: 'Catálogo',
+    tabTopology: 'Topologia',
+    tabGroup: 'Visões da organização',
   },
   ar: {
     title: 'الهيكل',
@@ -444,6 +477,9 @@ export const orgCopy = {
     pageNext: 'التالي',
     pageSize: 'لكل صفحة',
     pageRange: '{from}–{to} من {total}',
+    tabCatalog: 'الكتالوج',
+    tabTopology: 'الطوبولوجيا',
+    tabGroup: 'عروض المؤسسة',
   },
   hi: {
     title: 'संगठन',
@@ -481,5 +517,8 @@ export const orgCopy = {
     pageNext: 'अगला',
     pageSize: 'प्रति पृष्ठ',
     pageRange: '{total} में से {from}–{to}',
+    tabCatalog: 'कैटलॉग',
+    tabTopology: 'टोपोलॉजी',
+    tabGroup: 'संगठन दृश्य',
   },
 }

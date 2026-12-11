@@ -134,6 +134,7 @@
 | F9.3 | 预算：由 `/api/tasks` 派生（任务数、状态分布、产物字节、span 时长），固定展示「派生估算，非真实计费」 |
 | F9.4 | **目录分页**：目录按服务端窗口读取（`?limit=25/50/100&offset=`，`limit=0` 为全量），翻页条只陈述服务端回报的 `total`（「x–y / 共 N」）；kind 页签用 `counts`（与 kind 过滤无关的全目录计数），健康汇总用 `health`；搜索走服务端 `q`，250ms 防抖，改筛选/页大小回第一页；空页（offset 越过结尾）照实显示 |
 | F9.5 | **批量读取**：`POST /api/resources/batch`（≤100 id，按请求顺序去重）把一页里引用的 `resourceId` 一次解析成名字（Tasks 列表），`missing` 中的 id 回落显示原 id（服务端的确定回答，不重试）；整次调用失败自动重试一次，仍失败则保留裸 id 并显示「名称暂不可用 + 重试」提示，批量失败不影响列表本身 |
+| F9.6 | **拓扑标签**：`/org` 页在原目录之上加「目录 / 拓扑」两个标签（不新增第 17 屏；拓扑标签 `v-if` 懒挂载，离开即停轮询、关 SSE）。口径是「任务活动 + agent 绑定」：in-use 为任务或其 span 触达的资源，并拉入**被用到**的 agent 所绑定的 mcp / skill（反向不展开）；全部资产为整份目录。flow 边取同一任务按 `startAt` 排序后的相邻 span（控制 span 无 `resourceId` 时跳过）；同 `from → to` 合并为一条边，flow 优先于 bind、状态取两端 span 中较差者、时间取最新；目录里已不存在的 id 不造节点。2D 为手写 SVG 六列固定泳道（几何来自纯函数 `layout2d()` / `edgePath()`）；3D 为 three.js / WebGL（`three@0.187.0`，`import()` 单独分包，2D 不加载；`WebGLRenderer` 不可用或场景构造失败即回退 2D 并说明）。数据 5s 单飞轮询，活跃任务经 `subscribeTaskEvents` 订阅：`task_span_update` 只重拉该任务 span，`task_status_update` 重拉任务列表并收敛订阅；已完成任务的 span 不重复拉取 |
 
 ## 2B. 融合标杆项目的扩展特性（F10–F18）
 

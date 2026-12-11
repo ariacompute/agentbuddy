@@ -190,6 +190,10 @@ add('POST', /^\/api\/tasks\/([^/]+)\/resume$/, (s, ctx, m) => {
   pushEvent(s, `task:${m[1]}`, 'task_status_update', { status: { state: 'working' } })
   return json({ ok: true })
 })
+add('GET', /^\/api\/tasks\/([^/]+)\/spans$/, (s, ctx, m) => {
+  const row = find(s.fixtures.tasks, m[1])
+  return row ? json({ spans: row.spans ?? [] }) : code('task_not_found', 404)
+})
 add('GET', /^\/api\/tasks\/([^/]+)$/, (s, ctx, m) => {
   const row = find(s.fixtures.tasks, m[1])
   return row ? json(row) : code('task_not_found', 404)

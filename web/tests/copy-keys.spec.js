@@ -34,6 +34,7 @@ import { hubCopy } from '../src/lib/copy/hub-copy.js'
 import { abilitiesCopy } from '../src/lib/copy/abilities-copy.js'
 import { opsCopy } from '../src/lib/copy/ops-copy.js'
 import { filesCopy } from '../src/lib/copy/files-copy.js'
+import { topologyCopy } from '../src/lib/copy/topology-copy.js'
 
 // Mirrors the COPIES map in use-copy.js. `settings` is the folded table the
 // screen actually resolves through, so a key that lives only in `upgrade-copy`
@@ -51,6 +52,7 @@ const NAMESPACES = {
   hub: hubCopy,
   ops: opsCopy,
   files: filesCopy,
+  topology: topologyCopy,
   abilities: abilitiesCopy,
 }
 

@@ -47,6 +47,7 @@
   --grade-mcp: #999999;
   --grade-skill: #666666;
   --grade-cli: #454545;
+  --grade-custom: #2e2e2e;
 
   /* Brand badge (Aria Compute "A" mark): light tile on the dark app, dark ink.
      The login page and sidebar reuse the same mark agenthub ships. */
@@ -108,6 +109,7 @@
   --grade-mcp: #4a4a4a;
   --grade-skill: #666666;
   --grade-cli: #8a8a8a;
+  --grade-custom: #a8a8a8;
 
   /* Brand badge inverts for the light app: dark tile, light ink. */
   --brand-badge-bg: #0d0d0d;
@@ -1423,6 +1425,10 @@ audio {
 .kind-mark[data-kind='cli'] {
   background: var(--grade-cli);
 }
+
+.kind-mark[data-kind='custom'] {
+  background: var(--grade-custom);
+}
 .kind-mark[data-kind='custom'] {
   background: transparent;
   border: 1px dashed var(--stroke-3);
@@ -2592,5 +2598,298 @@ audio {
   .agent-item {
     inline-size: auto;
     max-inline-size: 240px;
+  }
+}
+
+/* ---------- topology panel (Org → Topology) ---------- */
+
+.topo-toolbar {
+  gap: 10px;
+  align-items: center;
+}
+
+.topo-toolbar [data-group] {
+  gap: 6px;
+}
+
+.topo-stage {
+  padding: 14px 16px 10px;
+  overflow: hidden;
+}
+
+.topo-note {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px dashed var(--stroke-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.topo-empty {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  min-height: 280px;
+  text-align: center;
+}
+
+.topo-empty p {
+  margin: 0;
+}
+
+.topo-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 600px;
+}
+
+.topo-column-title {
+  fill: var(--text-2);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.topo-column-count {
+  fill: var(--text-3);
+  font-size: 11px;
+}
+
+.topo-edge {
+  fill: none;
+  stroke: var(--stroke-2);
+  stroke-width: 1.4;
+  pointer-events: none;
+}
+
+.topo-edge.flow {
+  stroke: var(--text-2);
+}
+
+.topo-edge.bind {
+  stroke-dasharray: 5 5;
+}
+
+.topo-edge.error {
+  stroke-dasharray: 2 6;
+}
+
+.topo-edge.active {
+  stroke: var(--text-1);
+}
+
+@keyframes topo-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.topo-edge.flow.active {
+  stroke-dasharray: 6 6;
+  animation: topo-flow 1.1s linear infinite;
+}
+
+.topo-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.topo-node .topo-halo {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 1.5;
+}
+
+.topo-node:hover .topo-halo,
+.topo-node:focus-visible .topo-halo,
+.topo-node.selected .topo-halo {
+  stroke: var(--stroke-3);
+}
+
+.topo-node .topo-dot {
+  fill: var(--bg-elevated);
+  stroke: var(--text-2);
+  stroke-width: 1.6;
+}
+
+.topo-node.active .topo-dot {
+  fill: var(--text-1);
+}
+
+.topo-node.selected .topo-dot {
+  stroke-width: 2.6;
+}
+
+.topo-node.model .topo-dot {
+  stroke: var(--grade-model);
+}
+.topo-node.agent .topo-dot {
+  stroke: var(--grade-agent);
+}
+.topo-node.mcp .topo-dot {
+  stroke: var(--grade-mcp);
+}
+.topo-node.skill .topo-dot {
+  stroke: var(--grade-skill);
+}
+.topo-node.cli .topo-dot {
+  stroke: var(--grade-cli);
+}
+.topo-node.custom .topo-dot {
+  stroke: var(--grade-custom);
+}
+
+.topo-label {
+  fill: var(--text-2);
+  font-size: 11.5px;
+  pointer-events: none;
+}
+
+.topo-node:hover .topo-label,
+.topo-node.selected .topo-label {
+  fill: var(--text-1);
+}
+
+.topo-canvas {
+  display: block;
+  width: 100%;
+  height: 480px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  touch-action: none;
+  cursor: grab;
+}
+
+.topo-canvas:active {
+  cursor: grabbing;
+}
+
+.topo-canvas-bar {
+  align-items: center;
+  gap: 10px;
+  margin-block-start: 8px;
+  font-size: 12px;
+}
+
+.topo-legend {
+  gap: 16px;
+  margin-block-start: 10px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--stroke-1);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.topo-legend .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topo-swatch {
+  display: inline-block;
+  width: 34px;
+  height: 0;
+  border-block-start: 2px solid var(--text-2);
+}
+
+.topo-swatch.bind {
+  border-block-start-style: dashed;
+  border-color: var(--stroke-3);
+}
+
+.topo-swatch.failed {
+  border-block-start-style: dotted;
+  border-color: var(--text-1);
+}
+
+.topo-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 14px;
+}
+
+.topo-list-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.topo-list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.topo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-1);
+  text-align: start;
+  min-inline-size: 0;
+  cursor: pointer;
+}
+
+.topo-row:hover,
+.topo-row.selected {
+  border-color: var(--stroke-3);
+}
+
+.topo-row.selected {
+  background: var(--accent-soft);
+}
+
+.topo-list-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topo-list-state {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.topo-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.topo-facts div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+
+.topo-facts dt {
+  color: var(--text-3);
+}
+
+.topo-facts dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .topo-lower {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
