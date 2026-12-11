@@ -2657,7 +2657,76 @@ v3 报告（评估对象 `5ef78ad`）的 §8 共 9 条建议，本轮做 1/2/3/4
 | `cd web && bun run build` | 通过；`three` 独立 chunk 753 kB（gzip 193 kB），2D 不加载 |
 | `cd desktop && bun run test` | 25 文件 / 498 用例全绿（含新的 route-probe 与 stub 路由用例） |
 
+注：那一轮只跑了 `bun run test`，`bun run test:coverage` 其实红在 **99.91%**——`e2e/**` 也在
+desktop 的统计范围里，而 spans 桩路由只有探针与真 socket 契约（`e2e/vitest.config.js` 不计覆盖）。
+缺口与补齐见 M61。
+
 未跑：Playwright / 桌面 E2E 需要 Linux + WebKitGTK + 真实二进制；`screenshots/*/07_Organisation.png`
 仍是旧目录页，需在有运行实例时重跑截图脚本。Rust 侧无改动。
 
-- 未提交、未推送。
+- 未提交、未推送。（实际以 `acd3840 feat(org): draw the task topology in 2D and three.js 3D` 入库。）
+
+## M61 — 覆盖率闸门复核：desktop 99.91% 回归修掉，基线数字校准（2026-12-11）
+
+### 1. 要求
+
+「完善测试用例，覆盖率提升至 100%」：复核 `web/` 与 `desktop/` 两道 v8 闸门（`thresholds` 四项
+100，无 exclude、无 ignore），并同步文档里过期的基线。
+
+### 2. 发现
+
+M60 把 `GET /api/tasks/{id}/spans` 加进桌面 stub，只在 `contract/route-probes.mjs` 补了探针；
+真正打到它的 `specs/stub-contract.spec.js` 跑在 `e2e/vitest.config.js` 下，那里
+`coverage.enabled = false`。而 `desktop/vitest.config.js` 的统计范围含 `e2e/**/*.mjs`，于是
+`cd desktop && bun run test:coverage` 红在闸门上：
+
+```
+ERROR: Coverage for lines (99.91%) does not meet global threshold (100%)
+ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
+ routes.mjs | 99.43 | 100 | 100 | 99.43 | 194-196
+```
+
+194–196 就是新增的 spans 处理：`find` → `{ spans: row.spans ?? [] }` / 404 `task_not_found`。
+
+### 3. 修复
+
+`desktop/tests/e2e-stub-http.spec.js` 的 `tasks` 组新增一条用例（走真 socket），三条路径都断：
+有 span 的任务回两条 span 名字、删掉 span 的任务回 `{ spans: [] }`（`?? []` 那支）、未知任务
+404 `task_not_found`。
+
+### 4. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage` | 44 spec / **1181** 用例；语句 / 分支 / 函数 / 行四项 **100%**（15386 / 3027 / 620 / 15386），exit 0 |
+| `cd desktop && bun run test:coverage` | 25 spec / **499** 用例；四项 **100%**（3585 / 1317 / 258），exit 0（修前 99.91%） |
+| `cd web && bun run build` | 通过；`three.module` 仍是独立 chunk（753 kB / gzip 193 kB） |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | 16 passed / 124 skipped（16 spec / **140** 用例），81 条探针逐条打到 stub socket |
+
+`AGENTS.md` 基线同步：web 41 spec / 1115 用例 → 44 / 1181，语句 13820 → 15386、分支 2581 → 3027、
+函数 551 → 620；desktop 498 → 499 用例、3580 → 3585 语句、1312 → 1317 分支、258 函数不变；
+路由探针 79 → 81（`routeKeys()` 亦为 81）。`desktop/e2e/README.md` 的 139 → **140** 用例按上面
+那次契约跑的数落定，`org-channels` 行补上拓扑标签。
+
+### 5. Rust 侧为什么不追 100%
+
+`cd desktop/src-tauri && cargo llvm-cov --summary-only` 实测 **行 88.78%**（6747 行里 757 行未覆盖），
+闸门仍是 `--fail-under-lines 88`。未覆盖集中在只能带着 GUI / OS 面才能执行的装配层：
+
+| 文件 | 行覆盖 | 未覆盖的形态 |
+| --- | --- | --- |
+| `lib.rs` | 0.00% | `main_window`、插件注册与 app setup（需 `AppHandle`） |
+| `main.rs` | 0.00% | 入口三行 |
+| `tray.rs` | 45.24% | 真实 `TrayIcon` / 菜单构建 |
+| `upgrade/mod.rs` | 59.91% | updater 插件、安装与重启 |
+| `session.rs` | 72.81% | 系统凭据库读写 |
+| `upgrade/source.rs` | 76.79% | 直连 GitHub / Gitee 的网络探测 |
+| `external.rs` | 77.36% | 拉起系统浏览器（`xdg-open` / `open` / `ShellExecuteW`） |
+| `notify.rs` | 79.56% | 系统通知投递与 AppHandle 回调 |
+
+这些分支在 headless CI 上跑不到，仓库约定又是「没有 exclude、没有 ignore、只上调不下调」，
+所以本轮既不降阈值，也不为数字把 GUI 调用改写成假实现——真要往上推，得先把这些模块拆成
+可注入的纯逻辑（另立一轮）。
+
+- 未提交。
+

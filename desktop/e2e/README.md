@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 139 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 140 cases.
 
 ## Architecture
 
@@ -150,7 +150,7 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 139 cases)
+## Case matrix (16 specs / 140 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
@@ -161,7 +161,7 @@ stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 | `workbench` | F2/F15 agent cards, activity feed, pending approvals | approve / reject / view / new thread | empty state, 5xx banner |
 | `threads` | F3 list, create, @mention, SSE delta, batch delete, clear messages, back link | create / send / select-all delete / clear / back | cancel second confirm sends no request, list 5xx, `thread_not_found` |
 | `tasks` | F4 status filter, trace / spans / artifacts, clear all, resume / cancel | filter, `{deleted,kept}` banner, cancel, resume | old server 405 → `feature_unavailable`, task not found |
-| `org-channels` | F6/F16 resource create, channel CRUD toggle, delivery receipt retry | create resource / channel / toggle / retry | resource 5xx, `delivery_not_retryable` 409 |
+| `org-channels` | F6/F16 resource create, channel CRUD toggle, delivery receipt retry, the Org screen's topology tab (2D SVG + node detail) | create resource / channel / toggle / retry | resource 5xx, `delivery_not_retryable` 409 |
 | `abilities` | F20 agent bindings (MCP / Skill), resolved package, delivery | list, select, whole-record PUT save, clear all, deliver → task link | `feature_unavailable` delivery, unresolvable binding kept and removable |
 | `connectors` | F7/F19 policy confirm, action catalog, execute, approval queue | native confirm, one-at-a-time fetch, execute park, approve | catalog read failure, approval 409, queue 5xx with retry entry |
 | `computers-schedules` | F11/F13/F17/F18 sandbox water level, dry run, terminate, schedule four blocks, kick / policy | refresh / create / dry-run / terminate / create target / run now | `sbOffTitle` / `routerOff` feature-off state, 5xx |

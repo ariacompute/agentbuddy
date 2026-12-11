@@ -254,6 +254,17 @@ describe('tasks', () => {
     expect((await call('GET', '/api/tasks/nope')).json.code).toBe('task_not_found')
   })
 
+  it('serves one task’s spans and 404s an unknown task', async () => {
+    const res = await call('GET', '/api/tasks/task-1/spans')
+    expect(res.status).toBe(200)
+    expect(res.json.spans.map((span) => span.name)).toEqual(['plan', 'invoke'])
+    // The topology graph tolerates a task that never recorded a trace: the
+    // stub answers an empty list rather than 404ing the whole request.
+    delete stub.state.fixtures.tasks.find((task) => task.id === 'task-2').spans
+    expect((await call('GET', '/api/tasks/task-2/spans')).json).toEqual({ spans: [] })
+    expect((await call('GET', '/api/tasks/nope/spans')).json.code).toBe('task_not_found')
+  })
+
   it('cancels and resumes a task, pushing a status update', async () => {
     const canceled = await call('POST', '/api/tasks/task-1/cancel')
     expect(canceled.json).toEqual({ ok: true })

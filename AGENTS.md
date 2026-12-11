@@ -118,8 +118,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（41 个 spec、**1115** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（13820 条语句、2581 个分支、551 个函数、13820 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1181** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（15386 条语句、3027 个分支、620 个函数、15386 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -170,8 +170,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **498** 用例、
-  **3580** 语句、**1312** 分支、**258** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **499** 用例、
+  **3585** 语句、**1317** 分支、**258** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -210,7 +210,7 @@ desktop/
   （方法 + 具体路径 + 断言的状态/信封），`desktop/tests/e2e-route-probes.spec.js` 在无 socket 的
   情况下比对 `routeKeys()`：漏探针、探针指不到任何路由、或表序把某条路由遮蔽掉（`route()` 是
   首个命中，`/api/sandboxes/stats` 也符合 `{id}`）都直接红；`specs/stub-contract.spec.js` 再把
-  79 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
+  81 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
   `web/src/lib/errors.js` 的 `CODE_KEYS` 里（`desktop/tests/e2e-contract.spec.js` 静态校验），
   否则界面会掉到机器拼写，而旅程断言「本地化文案」其实断的是拼写。
 - **测试不得留下全局状态**：任何 spec / 用例结束时必须复原它改过的东西——文件与目录、语言与主题、
