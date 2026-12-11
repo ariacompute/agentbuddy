@@ -2675,6 +2675,15 @@ audio {
   stroke-dasharray: 2 6;
 }
 
+.topo-edge.skipped {
+  stroke: var(--text-3);
+  stroke-dasharray: 1 5;
+}
+
+.topo-edge.input-required {
+  stroke-dasharray: 4 3;
+}
+
 .topo-edge.active {
   stroke: var(--text-1);
 }
@@ -2693,9 +2702,33 @@ audio {
   animation: topo-flow 1.1s linear infinite;
 }
 
+/* A status is the worse end of a hop; keep its line style even while an active
+   flow edge animates, or the status would be invisible. */
+.topo-edge.flow.active.error {
+  stroke-dasharray: 2 6;
+  animation: none;
+}
+
+.topo-edge.flow.active.skipped {
+  stroke-dasharray: 1 5;
+  animation: none;
+}
+
+.topo-edge.flow.active.input-required {
+  stroke-dasharray: 4 3;
+  animation: none;
+}
+
 .topo-node {
   cursor: pointer;
   outline: none;
+}
+
+/* The dot and halo stay visual; this transparent disc is the pointer target and
+   keeps the node above the 44px touch floor once the SVG is scaled down. */
+.topo-node .topo-hit {
+  fill: transparent;
+  pointer-events: all;
 }
 
 .topo-node .topo-halo {
@@ -2805,6 +2838,16 @@ audio {
 .topo-swatch.failed {
   border-block-start-style: dotted;
   border-color: var(--text-1);
+}
+
+.topo-swatch.skipped {
+  border-block-start-style: dashed;
+  border-color: var(--text-3);
+}
+
+.topo-swatch.waiting {
+  border-block-start-style: dashed;
+  border-color: var(--text-2);
 }
 
 .topo-lower {

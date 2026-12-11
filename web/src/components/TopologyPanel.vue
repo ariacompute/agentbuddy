@@ -8,9 +8,14 @@ import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useCopy, enumLabel } from '../lib/use-copy.js'
 import { ACTIVE_STATES, buildTopology, edgePath, healthOf, layout2d, pickTaskWindow } from '../lib/topology.js'
 import { createTopologyScene } from '../lib/topology-three.js'
+import { loadThree } from '../lib/three-loader.js'
 import StateDot from './StateDot.vue'
 
 const POLL_MS = 5000
+// Tasks and their traces move every few seconds; the catalogue does not. Read
+// the whole catalogue once a minute instead of on every tick, and skip ticks
+// while the window is hidden.
+const CATALOGUE_EVERY = 12
 
 const workbench = useWorkbenchStore()
 const { t } = useCopy('topology')
@@ -44,11 +49,16 @@ const drawnNodes = computed(() =>
     // layout2d assigns every node of a known kind, and buildTopology only ever
     // emits known kinds.
     const position = layout.value.positions[node.id]
+    const r = 12 + Math.min(node.usage || 0, 4) * 1.6
     return {
       ...node,
       x: position.x,
       y: position.y,
-      r: 12 + Math.min(node.usage || 0, 4) * 1.6,
+      r,
+      // The painted dot is only 24–37 user units across. This transparent
+      // circle keeps the pointer target at ≥60 units (~47 CSS px at the usual
+      // scale), above the repo's 44px floor, without changing the drawing.
+      hitR: Math.max(r + 12, 30),
       label: node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name,
     }
   }),
@@ -80,6 +90,7 @@ let polling = false
 let spanFlight = false
 let pollTimer = null
 let disposed = false
+let catalogueTick = 0
 
 async function loadResources() {
   try {
@@ -119,10 +130,15 @@ async function loadSpans() {
 }
 
 async function load() {
-  if (polling) return
+  if (polling || document.hidden) return
   polling = true
   try {
-    await Promise.all([loadResources(), workbench.refreshTasks()])
+    const jobs = [workbench.refreshTasks()]
+    // The first tick (mount) and every twelfth tick refresh the catalogue; the
+    // tasks and spans keep their 5s cadence.
+    if (catalogueTick % CATALOGUE_EVERY === 0) jobs.push(loadResources())
+    catalogueTick += 1
+    await Promise.all(jobs)
     await loadSpans()
     // The panel may have been left while the reads were in flight; subscribing
     // after teardown would leave an EventSource nobody closes.
@@ -190,10 +206,18 @@ function reducedMotion() {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 }
 
+let mountToken = 0
+
 async function mountScene() {
+  const token = ++mountToken
   try {
-    const THREE = await import('three')
+    const THREE = await loadThree()
+    // The chunk can land after the panel closed, after the canvas went away, or
+    // after a newer mount started. Only the newest live mount owns a scene; a
+    // stale one must not create a second animation loop that nobody disposes.
+    if (disposed) return
     if (!canvasRef.value) return
+    if (token !== mountToken) return
     const handle = createTopologyScene(THREE, {
       canvas: canvasRef.value,
       nodes: graph.value.nodes,
@@ -208,6 +232,9 @@ async function mountScene() {
     }
     scene.value = handle
   } catch (error) {
+    // A failure from a superseded mount is expected: the user already left 3D,
+    // so it must not flip the live panel into its fallback state.
+    if (token !== mountToken) return
     console.error('agentbuddy: topology 3D unavailable', error)
     fallback.value = true
     mode.value = '2d'
@@ -283,6 +310,9 @@ watch(mode, async (next) => {
     await nextTick()
     await mountScene()
   } else {
+    // A mount may still be waiting for the three chunk; invalidate it before
+    // disposing what is already on screen.
+    mountToken += 1
     disposeScene()
   }
 })
@@ -309,6 +339,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  // Invalidate a mount whose three chunk is still loading: it must not create a
+  // scene after the panel is gone.
+  mountToken += 1
   window.clearInterval(pollTimer)
   pollTimer = null
   stopStreams()
@@ -432,6 +465,7 @@ onBeforeUnmount(() => {
             @keydown.space.prevent="select(node.id)"
           >
             <title>{{ node.name }}</title>
+            <circle class="topo-hit" :cx="node.x" :cy="node.y" :r="node.hitR" />
             <circle class="topo-halo" :cx="node.x" :cy="node.y" :r="node.r + 6" />
             <circle class="topo-dot" :cx="node.x" :cy="node.y" :r="node.r" />
             <text class="topo-label" :x="node.x" :y="node.y + node.r + 16" text-anchor="middle">
@@ -470,6 +504,8 @@ onBeforeUnmount(() => {
         <span class="legend-item"><span class="topo-swatch flow"></span>{{ t('legendFlow') }}</span>
         <span class="legend-item"><span class="topo-swatch bind"></span>{{ t('legendBind') }}</span>
         <span class="legend-item"><span class="topo-swatch failed"></span>{{ t('legendFailed') }}</span>
+        <span class="legend-item"><span class="topo-swatch skipped"></span>{{ enumLabel('spanStatus', 'skipped') }}</span>
+        <span class="legend-item"><span class="topo-swatch waiting"></span>{{ enumLabel('spanStatus', 'input-required') }}</span>
       </div>
     </section>
 

@@ -30,7 +30,7 @@ describe.skipIf(info.skipped)('F1 · login, registration and route guard', () =>
     await step(wd, 'login-page', async () => {
       expect((await rootState(wd)).hash).toContain('#/login')
       await waitForElement(wd, CSS, 'input[type="email"]')
-      expect(await pageText(wd)).toContain(t('shell', 'loginSignIn'))
+      await waitForText(wd, t('shell', 'loginSignIn'), info.timeoutMs)
       if (info.backend === 'stub') {
         await waitForText(wd, 'GitHub')
         expect((await wd.findAll(CSS, '.oauth-row button.btn')).length).toBeGreaterThan(0)
@@ -79,7 +79,7 @@ describe.skipIf(info.skipped)('F1 · login, registration and route guard', () =>
       await clickText(wd, t('shell', 'loginToggleSignUp'), { tag: 'button' })
       await waitForElement(wd, CSS, 'input[autocomplete="name"]')
       await waitForElement(wd, CSS, 'input[autocomplete="new-password"]')
-      expect(await pageText(wd)).toContain(t('shell', 'loginSignUp'))
+      await waitForText(wd, t('shell', 'loginSignUp'), info.timeoutMs)
       await clickText(wd, t('shell', 'loginToggleSignIn'), { tag: 'button' })
       await waitFor(async () => (await tryFind(wd, CSS, 'input[autocomplete="name"]')) === null, 'sign-up fields to close')
     })

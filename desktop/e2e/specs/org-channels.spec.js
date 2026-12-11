@@ -113,11 +113,23 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
   it('opens a node’s details and unmounts the panel with the tab', async () => {
     await step(wd, 'org-topology-detail', async () => {
       await openTopology()
-      // The list rows are real buttons; WebKit refuses a click on the SVG
-      // group, and the two views share one selection.
-      const rows = await wd.findAll(CSS, '.topo-row')
-      const name = await wd.attribute(rows[0], 'title')
-      await wd.click(rows[0])
+      // The painted dot alone is below the 44px floor; the transparent hit disc
+      // is the real target, so measure it in the actual WebView.
+      const hits = await wd.execute(`
+        return Array.from(document.querySelectorAll('.topo-hit'))
+          .map((el) => el.getBoundingClientRect())
+          .map((r) => ({ w: r.width, h: r.height }));
+      `)
+      expect(hits.length).toBeGreaterThan(0)
+      const tooSmall = hits.filter((r) => r.w < 43 || r.h < 43)
+      expect(tooSmall, `${tooSmall.length} topology hit targets are smaller than 44px`).toHaveLength(0)
+      // Click the SVG hit surface itself: the list rows used to be the only
+      // tested route, which left this interaction path uncovered.
+      const name = await wd.execute(`
+        const hit = document.querySelector('.topo-node .topo-hit');
+        return hit ? hit.parentElement.getAttribute('aria-label') : '';
+      `)
+      await wd.click(await waitForElement(wd, CSS, '.topo-node .topo-hit', info.timeoutMs))
       await waitForElement(wd, CSS, '.topo-detail', info.timeoutMs)
       // The drawing marks the same resource, the card names it, and six facts
       // describe it.

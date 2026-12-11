@@ -46,13 +46,13 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       await openSettings()
       if (info.backend === 'stub') {
         await waitForText(wd, 'e2e-stub-1.0', info.timeoutMs)
-        expect(await pageText(wd)).toContain('abc1234')
+        await waitForText(wd, 'abc1234', info.timeoutMs)
       } else {
         // The shared WebView may be in any of the 13 languages (the sweep
         // restores en only in afterEach), so resolve the label in the language
         // the page is actually showing, then pin the value to live /healthz.
         const lang = (await rootState(wd)).lang || 'en'
-        expect(await pageText(wd)).toContain(t('settings', 'version', lang))
+        await waitForText(wd, t('settings', 'version', lang), info.timeoutMs)
         const health = await proxy.forward('/healthz')
         expect(health.status).toBe(200)
         if (health.body?.version) await waitForText(wd, String(health.body.version), info.timeoutMs)
@@ -198,10 +198,10 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
   it('an unavailable upgrade endpoint degrades to a readable status', async () => {
     await step(wd, 'upgrade-status', async () => {
       await openSettings()
-      expect(await pageText(wd)).toContain(t('settings', 'upgradeTitle'))
+      await waitForText(wd, t('settings', 'upgradeTitle'), info.timeoutMs)
       const checked = await proxy.checkUpgrade()
       expect([200, 404, 405, 503]).toContain(checked.status)
-      expect(await pageText(wd)).toContain(t('settings', 'upgradeTitle'))
+      await waitForText(wd, t('settings', 'upgradeTitle'), info.timeoutMs)
     })
   })
 })

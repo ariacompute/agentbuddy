@@ -435,10 +435,21 @@ describe('knowledge and resources', () => {
     expect(page.json.total).toBe(4)
     expect((await call('GET', '/api/resources?limit=0')).json.resources).toHaveLength(4)
 
-    // Search is case-insensitive and also looks at capabilities.
+    // Search is case-insensitive and matches the server's fields only: id,
+    // name, description, endpoint and tags. Display name and capabilities are
+    // rendered by the console but never searched.
     const searched = await call('GET', '/api/resources?q=REFUND')
     expect(searched.json.resources.map((r) => r.id)).toEqual(['resource-2'])
     expect(searched.json.total).toBe(1)
+    const byDescription = await call('GET', '/api/resources?q=breaks')
+    expect(byDescription.json.resources.map((r) => r.id)).toEqual(['resource-1'])
+    const byTag = await call('GET', '/api/resources?q=ledger')
+    expect(byTag.json.resources.map((r) => r.id)).toEqual(['resource-2'])
+    const byEndpoint = await call('GET', '/api/resources?q=agent.invalid')
+    expect(byEndpoint.json.resources.map((r) => r.id)).toEqual(['resource-1'])
+    // A display-name-only phrase and a capability-only token stay misses.
+    expect((await call('GET', '/api/resources?q=refund%20skill')).json.resources).toEqual([])
+    expect((await call('GET', '/api/resources?q=create_issue')).json.resources).toEqual([])
     const both = await call('GET', '/api/resources?kind=skill&q=legacy')
     expect(both.json.resources.map((r) => r.id)).toEqual(['resource-3'])
 
@@ -449,6 +460,10 @@ describe('knowledge and resources', () => {
     expect(trimmed.json.resources.map((r) => r.id)).toEqual(['resource-1'])
     expect(trimmed.json.counts).toEqual({ skill: 1 })
     expect(trimmed.json.health).toEqual({ unknown: 1 })
+
+    // Dropping `tags` removes the tag from the haystack instead of crashing.
+    await call('PUT', '/api/resources/resource-2', { body: { kind: 'skill', name: 'renamed' } })
+    expect((await call('GET', '/api/resources?q=ledger')).json.resources).toEqual([])
   })
 
   it('creates with a generated id, and with the client-supplied one', async () => {

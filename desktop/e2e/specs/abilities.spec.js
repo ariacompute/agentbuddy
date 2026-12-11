@@ -114,7 +114,7 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
       await clickContaining(wd, t('abilities', 'save'), { tag: 'button' })
       await waitForText(wd, t('abilities', 'saved'), info.timeoutMs)
       await waitFor(async () => (await packageCards()) === 0, 'empty package')
-      expect(await pageText(wd)).toContain(t('abilities', 'packageEmpty'))
+      await waitForText(wd, t('abilities', 'packageEmpty'), info.timeoutMs)
       // Every candidate stays listed after clearing; none of them is bound.
       expect((await wd.findAll(CSS, '.ability-row input')).length).toBe(3)
       for (const box of await wd.findAll(CSS, '.ability-row input')) {
@@ -177,7 +177,7 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
       const chip = await waitForElement(wd, CSS, '.ability-chip.is-unresolved', info.timeoutMs)
       expect(await wd.text(chip)).toContain('mcp_gone')
       // The server reports what it could not render, so the preview says so too.
-      expect(await pageText(wd)).toContain(t('abilities', 'unresolved'))
+      await waitForText(wd, t('abilities', 'unresolved'), info.timeoutMs)
 
       await wd.click(chip)
       await clickContaining(wd, t('abilities', 'save'), { tag: 'button' })

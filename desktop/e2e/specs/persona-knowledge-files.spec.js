@@ -22,7 +22,7 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
   it('shows the read-only persona and saves an edit through the resource API', async () => {
     await step(wd, 'persona-edit', async () => {
       await open('/persona')
-      expect(await pageText(wd)).toContain(t('hub', 'personaDisplayName'))
+      await waitForText(wd, t('hub', 'personaDisplayName'), info.timeoutMs)
       await clickContaining(wd, t('hub', 'personaEdit'), { tag: 'button' })
       const fields = await wd.findAll(CSS, 'input[type="text"]')
       expect(fields.length).toBeGreaterThan(0)
@@ -165,7 +165,7 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
       // the recorder carries data-state. When MediaRecorder is missing the UI
       // explains why instead, and the text composer must still be usable.
       const voice = await tryFind(wd, CSS, '.voice-btn[data-state]')
-      if (!voice) expect(await pageText(wd)).toContain(t('thread', 'voiceUnavailable'))
+      if (!voice) await waitForText(wd, t('thread', 'voiceUnavailable'), info.timeoutMs)
       else expect(await wd.attribute(voice, 'data-state')).toBeTruthy()
     })
   })

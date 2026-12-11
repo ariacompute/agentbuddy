@@ -8,8 +8,9 @@ import path from 'node:path'
 import http from 'node:http'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  freePort, instanceHandshake, killAppByRecord, makeConfigDir, portIsFree, readInstanceRecord, readJson,
-  releasePort, removeDir, spawnProcess, stopAllProcesses, stopProcess, waitFor, waitForHttp, writeJson,
+  freePort, instanceHandshake, keepLogTail, killAppByRecord, makeConfigDir, portIsFree,
+  readInstanceRecord, readJson, releasePort, removeDir, spawnProcess, stopAllProcesses,
+  stopProcess, waitFor, waitForHttp, writeJson,
 } from '../e2e/harness/lifecycle.mjs'
 
 const tmpDirs = []
@@ -127,9 +128,20 @@ describe('spawnProcess', () => {
       ';(function tick() { if (i >= 45) return; fs.writeSync(1, `c${i}\\n`); i += 1; setTimeout(tick, 2) })()\n'
     const handle = spawnProcess(process.execPath, ['-e', script])
     await waitFor(() => handle.exited, 'child exit', 10_000)
-    expect(handle.log).toHaveLength(40)
+    // A busy event loop can read several writes in one `data` event, so the
+    // live tail is at most 40 chunks and always ends with the last line.
+    expect(handle.log.length).toBeLessThanOrEqual(40)
     expect(handle.log.join('')).toContain('c44')
-    expect(handle.log.join('')).not.toContain('c0\n')
+    // Pin the cap itself with synthetic chunks, independent of pipe splitting.
+    const log = []
+    for (let i = 0; i < 45; i += 1) keepLogTail(log, `c${i}\n`)
+    expect(log).toHaveLength(40)
+    expect(log.join('')).toContain('c44')
+    expect(log.join('')).not.toContain('c0\n')
+    const one = []
+    keepLogTail(one, 'a', 1)
+    keepLogTail(one, 'b', 1)
+    expect(one).toEqual(['b'])
   })
 
   it('records a spawn failure instead of throwing', async () => {

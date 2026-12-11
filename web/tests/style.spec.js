@@ -122,6 +122,22 @@ describe('touch-target floor', () => {
     }
   })
 
+  it('gives every SVG topology node a transparent hit surface', () => {
+    const hit = declarations(css, '.topo-node .topo-hit')
+    expect(hit).toMatch(/fill:\s*transparent/)
+    expect(hit).toMatch(/pointer-events:\s*all/)
+    const panel = readFileSync(join(ROOT, 'components', 'TopologyPanel.vue'), 'utf8')
+    expect(panel).toContain('class="topo-hit"')
+    expect(panel).toMatch(/hitR:\s*Math\.max\(/)
+  })
+
+  it('styles every edge status and its legend swatch', () => {
+    expect(declarations(css, '.topo-edge.skipped')).toMatch(/stroke-dasharray:\s*1 5/)
+    expect(declarations(css, '.topo-edge.input-required')).toMatch(/stroke-dasharray:\s*4 3/)
+    expect(declarations(css, '.topo-swatch.skipped')).toMatch(/border-block-start-style:\s*dashed/)
+    expect(declarations(css, '.topo-swatch.waiting')).toMatch(/border-block-start-style:\s*dashed/)
+  })
+
   it('does not shrink the topbar language switcher below touch-min', () => {
     expect(declarations(switcher, '.lang-select')).toMatch(/min-height:\s*var\(--touch-min\)/)
   })

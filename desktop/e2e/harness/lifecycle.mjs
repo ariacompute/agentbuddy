@@ -80,6 +80,19 @@ export async function releasePort(port, { timeoutMs = 5_000, reap = null } = {})
  * `WebKitWebDriver` behind; a leaked `WebKitWebDriver` keeps port 4445 bound and
  * makes every later orchestrator case time out.
  */
+/** Chunks of child output kept for a failed run's report. */
+export const LOG_CHUNKS_KEPT = 40
+
+/**
+ * Appends one output chunk and trims the tail. Counting chunks rather than
+ * lines is deliberate: the kernel may coalesce several writes into one `data`
+ * event, so the retained tail is a fixed number of chunks, not of lines.
+ */
+export function keepLogTail(log, text, limit = LOG_CHUNKS_KEPT) {
+  log.push(text)
+  if (log.length > limit) log.shift()
+}
+
 export function spawnProcess(command, args = [], options = {}) {
   const child = spawn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -97,8 +110,7 @@ export function spawnProcess(command, args = [], options = {}) {
   }
   const collect = (chunk) => {
     const text = chunk.toString()
-    handle.log.push(text)
-    if (handle.log.length > 40) handle.log.shift()
+    keepLogTail(handle.log, text)
     if (options.echo) process.stdout.write(text)
   }
   child.stdout?.on('data', collect)

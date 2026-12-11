@@ -22,9 +22,9 @@ describe.skipIf(info.skipped)('F2 · workbench and approvals', () => {
 
   it('shows agent cards, the activity feed and the connection chip', async () => {
     await step(wd, 'workbench-renders', async () => {
-      expect(await pageText(wd)).toContain(t('workspace', 'title'))
-      expect(await pageText(wd)).toContain(t('workspace', 'agentsTitle'))
-      expect(await pageText(wd)).toContain(t('workspace', 'activityTitle'))
+      await waitForText(wd, t('workspace', 'title'), info.timeoutMs)
+      await waitForText(wd, t('workspace', 'agentsTitle'), info.timeoutMs)
+      await waitForText(wd, t('workspace', 'activityTitle'), info.timeoutMs)
       const cards = await wd.findAll(CSS, '.agent-card')
       if (info.backend === 'stub') expect(cards.length).toBe(2)
       expect((await wd.findAll(CSS, '.topbar .chip')).length).toBeGreaterThan(0)

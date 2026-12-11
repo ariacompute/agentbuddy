@@ -30,7 +30,7 @@ describe.skipIf(info.skipped)('F7/F19 · connectors and approvals', () => {
 
   it('lists connectors with their policy and health', async () => {
     await step(wd, 'connector-list', async () => {
-      expect(await pageText(wd)).toContain(t('connector', 'policyLabel'))
+      await waitForText(wd, t('connector', 'policyLabel'), info.timeoutMs)
       if (info.backend === 'stub') expect((await wd.findAll(CSS, '.grid.grid-2 > .card')).length).toBe(2)
       expect((await wd.findAll(CSS, '.policy-opt.is-on')).length).toBeGreaterThan(0)
       expect((await wd.findAll(CSS, '.state-dot')).length).toBeGreaterThan(0)
@@ -100,7 +100,9 @@ describe.skipIf(info.skipped)('F7/F19 · connectors and approvals', () => {
       await click(wd, CSS, '.connector-actions .btn.btn-sm.btn-primary')
       if (info.backend === 'stub') {
         await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path.endsWith('/actions')), 'action run')
-        expect(await pageText(wd)).toContain(t('connector', 'runParked'))
+        // The request log is written before the panel re-renders, so wait for the
+        // text instead of reading the page in the same tick.
+        await waitForText(wd, t('connector', 'runParked'), info.timeoutMs)
       }
     })
   })
@@ -135,7 +137,7 @@ describe.skipIf(info.skipped)('F7/F19 · connectors and approvals', () => {
       await proxy.scenario('/api/connectors/approvals', 'server_error')
       await wd.execute('window.location.reload()')
       await waitFor(async () => (await tryFind(wd, CSS, '.banner.banner-error')) !== null, 'approvals error banner')
-      expect(await pageText(wd)).toContain(t('hub', 'sbRetry'))
+      await waitForText(wd, t('hub', 'sbRetry'), info.timeoutMs)
       await proxy.scenario('/api/connectors/approvals', 'ok')
     })
   })

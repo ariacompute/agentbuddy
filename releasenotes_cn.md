@@ -102,6 +102,14 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   健康条读 `health`。搜索是服务端 `q` 加 250ms 防抖（一次按键不等于一次请求），改筛选或页大小
   回第一页，卸载时丢掉待发的那次；技能手册单独整份读取（`kind=skill&limit=0`）——按页的混合
   集合里「本页没有技能」不等于「没有技能」。
+- **目录拓扑**：组织页的第二个标签把资源与任务的关系画成两种视图——手写 SVG 平面图与
+  three.js（WebGL）立体图，WebGL 被拒时给出文字回退。`three` 在独立分块里按需加载，只看
+  2D 的人不会下载它；挂载令牌让「加载途中 3D→2D→3D」丢弃过期的场景，而不是留下一个渲染器
+  和一条 60fps 动画循环。流向边由真实任务 span 驱动（`GET /api/tasks/{id}/spans`）；
+  `skipped` 与 `input-required` 两种 hop 状态有自己的虚线与图例，不再和正常 hop 长得一样。
+  每个节点带一个透明 `.topo-hit` 命中圈（直径 ≥60 用户单位，实测 ≥43 CSS px），SVG 因此
+  满足 44px 触控下限，E2E 也是点图本身打开详情。整份目录改成约每分钟重读一次，不再跟着
+  5s 轮询走；页面隐藏时整个轮询暂停，任务与 span 仍保持 5s 节奏。
 - **任务里的 agent 显示名字**：任务卡此前直接印 `resourceId`。任务列表现在把本页能看到的 id
   去重后**一次**批量问服务端（`POST /api/resources/batch`，上限 100）；查不到的 id 与整次批量
   失败都回落到显示 id，取名失败不会让列表变空。
@@ -244,7 +252,7 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   用例——合并规则（整体回传、只改两个数组、`status` 回填、未解析 id 不被丢弃）与屏幕本身
   （目录取数、只含 Skill 与「只有一个 id」两种包形状、保存携带完整 Entry、前一智能体的迟到响应
   被丢弃、刚打开的记录也能清空、403/503 与无机器码的回落，以及直接调用处理函数覆盖全部写入
-  守卫）。**共 41 个 spec、1115 条用例**，全程离线。
+  守卫）。**共 44 个 spec、1192 条用例**，全程离线。
 - **每一处字面量文案键都按它自己的命名空间校验**：`tests/copy-keys.spec.js` 遍历
   `src/**`，按每个文件声明的 `useCopy('ns')`，断言每一处字面量 `t('键')` 在该表里解析成
   非空英文串（当前 539 处）。`const` / `let` / `var` 三种声明都识别，写 `let` 不会再让整份文件
@@ -259,17 +267,20 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   `lib/files-limit.js`；会话页复用该值，不再为一个标量重拉整份列表。0 与读取失败永不缓存，
   选中附件时若仍没有上限会再确认一次，挂载读取未落地就选文件的路径不会再发出服务端必拒的附件。
 - `bun run test:coverage`（v8，对应 `make web-coverage`）报告：语句、行、分支、函数四项
-  均 **100%**（13820 条语句、2581 个分支、551 个函数、13820 行）。没有未覆盖的防御分支，
+  均 **100%**（15435 条语句、3051 个分支、623 个函数、15435 行）。没有未覆盖的防御分支，
   也没有从报告里排除任何文件。
+- **拓扑标签两端都测**：jsdom 用例钉住 2D 投影、挂载令牌的三条过期路径（切换标签、卸载、
+  import 失败）、命中圈几何、目录的慢节奏与页面隐藏暂停，以及四种边状态与五项图例；
+  E2E 旅程逐个数 `.topo-hit` 的 `getBoundingClientRect()` 并点它打开详情卡。
 - **断言等的是效果，不是「一拍」。** 点击之后只等一次 `flushPromises` 就是一场竞态：机器一忙，
   点击背后的 promise 链会在断言之后才落地。`testTimeout` / `hookTimeout` 抬到 20s（jsdom 里
   整包 bootstrap 是最慢的用例，v8 插桩再翻倍），凡是「操作完再断言请求 / 路由 / 状态」的地方
   一律用 `vi.waitFor` 等效果。于是「带插桩跑一轮随机红一两条」变成了连跑五轮全绿。
-- `cd desktop && bun run test`（或 `test:coverage`）让发布脚本不再只是「相信它」：**25 个 spec、498 条用例**
+- `cd desktop && bun run test`（或 `test:coverage`）让发布脚本不再只是「相信它」：**26 个 spec、500 条用例**
   覆盖图标编码器、版本戳、三个签名脚本（注入 / 校验 / 密钥规整）、`latest.json` 组装
-  （collect / manifest / verify，连每条拒绝路径都算上）与入口判定助手——语句、行、分支、函数
-  四项 **100%**（3580 / 3580 / 1312 / 258），同样没有排除项。它不需要 Rust 工具链，
-  CI 单列一个 job 跑。图标用例现在只断言「这五个文件写下去了」以及「不属于它的文件不被动」，
+  （collect / manifest / verify，连每条拒绝路径都算上）、入口判定助手，以及一条 E2E spec
+  卫生扫描——语句、行、分支、函数四项 **100%**（3648 / 3648 / 1343 / 262），同样没有排除项。
+  它不需要 Rust 工具链，CI 单列一个 job 跑。图标用例现在只断言「这五个文件写下去了」以及「不属于它的文件不被动」，
   而不是「目录里恰好五个文件」——`tauri icon` 会在同一目录留下 android/、ios/ 与
   Square*Logo 一套。
 - 脚本改成可导入而非只能在 shell 里跑：导出纯函数 + 无参 `main()`，目录、根路径、环境变量与
@@ -284,15 +295,16 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   以及此前的托盘角标
   （0 条、`99+`、每种语言各一断言）与 5 条静态文件服务用例（真实 `app_version_stamp()` 形状，
   而非复制一份格式串；客户端路由回落到 shell 且 CSP **每响应**一个新 nonce；缺文件是 404 而不是
-  SPA 回落；`assets/` 长期缓存 vs 其余 `no-cache`；about 页的 boot `page`）。已在 Linux（WSL2）与 CI 上执行；Windows
-  测试二进制在本环境无法启动，故在 Windows 上只做编译校验。CI 现在把 Linux 那次的输出写进
-  `GITHUB_STEP_SUMMARY` 并上传 `desktop-test.log`，本机可用 `make desktop-test-report`
-  生成同样的摘要。
+  SPA 回落；`assets/` 长期缓存 vs 其余 `no-cache`；about 页的 boot `page`）。CI 的 Linux 与
+  windows-latest 两个矩阵都实跑 `cargo test`（Windows 侧另有一条超时清场用例，用 `ping -n 6`
+  证明 `start_kill` 兜底会按时收场）；本机 Windows 若测试二进制起不来，只做编译校验并如实
+  标注未执行。CI 把 Linux 那次的输出写进 `GITHUB_STEP_SUMMARY` 并上传 `desktop-test.log`，
+  本机可用 `make desktop-test-report` 生成同样的摘要。
 - **桌面 E2E 驱动的是真客户端**：`desktop/e2e` 经 `tauri-driver` 与 `WebKitWebDriver` 启动调试
-  二进制，读可见文案、点元素，并一律经请求日志断言而**不**去读 store——**16 个 spec、139 条用例**，
+  二进制，读可见文案、点元素，并一律经请求日志断言而**不**去读 store——**16 个 spec、143 条用例**，
   Linux 为权威平台，其余主机把自己记为参考。背后的 stub 覆盖各屏会调的每个端点，包括本轮为能力
   下发新增的三个（单条记录、解析出的能力包、回任务编号的下发），`PUT` 与 agenthub 一样**整体
-  替换**记录，因此契约用例能证明「省略 `status` 就真的没有 `status`」。其中 11 条完全不需要
+  替换**记录，因此契约用例能证明「省略 `status` 就真的没有 `status`」。其中 16 条完全不需要
   Rust 工具链，CI 先跑这一档。这里还暴露并修掉两个隔离问题：导航到界面**已经停留**的 hash 不会
   产生 `hashchange`，新 journey 因此先 `remount()` 再断言（否则上一用例缓存的记录会盖住新数据）；
   截图任务结束时把唯一共用的 WebView 留在中文，导致紧随其后的文件按英文文案找元素、全部超时
@@ -300,16 +312,20 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
 - **这些旅程本来是 flaky 的，问题在「等」上**：过去连续七次完整 Linux 运行里有六次失败，每次失败的
   集合还不同——在「tone 已翻转」与「文案可读」之间读了一次状态、和触发请求的点击同一拍去数请求、
   在 POST 落地前读回偏好、用「第一个含数字输入框的 section」定位通知卡。四处都改成等**效果**，
-  通知卡改用 `data-settings` 标记而不是位置 XPath；此后连续三次完整运行 139/139 全绿。本轮新增的
+  通知卡改用 `data-settings` 标记而不是位置 XPath；此后连续三次完整运行 143/143 全绿。本轮新增的
   8 条旅程覆盖 5 项 §3.1 特性与会话头像：接管只改界面（用 `/api/computers` 写请求计数证明）、
   回形针上传的附件重载后仍可下载、`origin=browser` 渲染成动作卡、建议的接受 / 编辑 / 驳回各一条、
   头像取嵌套 persona 的 `avatar_ref`、保存的 `knowledge_ref` 从资源里读回。stub 也补上了
   `POST /api/resources/batch` 与对应探针，任务列表的取名路径因此进入契约测试，而不是永远走失败回落。
   同族的另外三处竞态也一并修掉：WebKit 在首帧结算前会返回空串的元素文本读取、`location.reload()`
   之后紧接着导航落进半启动文档、以及 `open()` 被侧栏自己的 `section.card` 提前满足的知识库计数——
-  现在分别等元素文本、等 reload 后的路由与 composer、等 `article.card`。
+  现在分别等元素文本、等 reload 后的路由与 composer、等 `article.card`。本轮把同一条规则铺满全
+  套件：`connect.spec.js` 的 4 处 `wd.text(await waitForElement(…))`（阿拉伯语标签读成空串）、
+  `connectors.spec.js` 请求落地后立刻读文案、以及 26 处「点完就读」都改成 `waitForSelectorText` /
+  `waitForText` 等文案本身；`desktop/tests/e2e-spec-hygiene.spec.js` 会拦下任何重新引入
+  「先读后等」的 spec。
 - **harness 按进程组收场**：`xvfb-run` 包着 `tauri-driver`，后者再拉起应用与 `WebKitWebDriver`；
   只杀 `xvfb-run` 脚本会把 `Xvfb` 与原生 driver 留在后台，而残留的 `WebKitWebDriver` 占住写死的
   4445，使之后每条 orchestrator 用例都等到超时。现在 POSIX 上的子进程默认 `detached`（自成组长），
   先整组 `SIGTERM`、宽限期后整组 `SIGKILL`，teardown 再**问端口**是否已释放（未释放则按镜像名再清一次），
-  结果写进 `run.json` 的 `nativeDriverPortReleased`。E2E 文档的用例数也重新对齐：16 个 spec / 139 条用例。
+  结果写进 `run.json` 的 `nativeDriverPortReleased`。E2E 文档的用例数也重新对齐：16 个 spec / 143 条用例。

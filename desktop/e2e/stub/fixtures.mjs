@@ -121,12 +121,14 @@ export function makeFixtures() {
     resources: [
       {
         id: 'resource-1', name: 'planner', kind: 'agent', display_name: 'Planner', endpoint: 'https://agent.invalid',
+        description: 'breaks work into steps',
         health: 'healthy', status: 'approved', capabilities: ['plan'],
         persona: { displayName: 'Planner', jobTitle: 'Planner', role: 'Coordinator', mbti: 'INTJ', instruction: 'Be concise', avatar: '' },
         kind_config: { agent: { mcp: ['connector-1'], skills: ['resource-2'], card_url: 'https://agent.invalid/card' } },
       },
       {
         id: 'resource-2', name: 'refund-skill', kind: 'skill', display_name: 'Refund skill', health: 'healthy',
+        tags: ['ledger'],
         capabilities: ['refund'], triggers: ['refund'], steps: ['look up the order', 'issue the refund'],
       },
       {

@@ -55,7 +55,7 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
       const state = await rootState(wd)
       expect(state.lang).toBe('ar')
       expect(state.dir).toBe('rtl')
-      const label = await wd.text(await waitForElement(wd, CSS, '#label-server'))
+      const label = await waitForSelectorText(wd, CSS, '#label-server', boot.tables.ar.fieldServer, info.timeoutMs)
       expect(label).toBe(boot.tables.ar.fieldServer)
     })
   })
@@ -69,14 +69,12 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
       await waitFor(async () => (await wd.attribute(await waitForElement(wd, CSS, '#status'), 'data-tone')) === 'bad', 'empty-address status')
       // Wait for the text itself: `data-tone` flipping to "bad" and the label
       // being readable are two commands, and a read between them can be empty.
-      await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errEmpty, info.timeoutMs)
-      expect(await wd.text(await waitForElement(wd, CSS, '#status'))).toBe(boot.tables.en.errEmpty)
+      expect(await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errEmpty, info.timeoutMs)).toBe(boot.tables.en.errEmpty)
 
       await wd.clear(server)
       await wd.type(server, 'not a url')
       await click(wd, CSS, '#connect')
-      await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errInvalid, info.timeoutMs)
-      expect(await wd.text(await waitForElement(wd, CSS, '#status'))).toBe(boot.tables.en.errInvalid)
+      expect(await waitForSelectorText(wd, CSS, '#status', boot.tables.en.errInvalid, info.timeoutMs)).toBe(boot.tables.en.errInvalid)
     })
   })
 
@@ -96,14 +94,13 @@ describe.skipIf(info.skipped)('F1 · connection page and server probe', () => {
         return status ? (await wd.attribute(status, 'data-tone')) === 'bad' : false
       }, 'probe to finish', info.timeoutMs)
       // The tone is terminal before the label is readable; poll the label too so
-      // the assertion never reads a status element mid-replacement.
-      await waitFor(async () => {
+      // the assertion uses the text the poll returned, never a second read.
+      const message = await waitFor(async () => {
         const status = await tryFind(wd, CSS, '#status')
-        if (!status) return false
-        const text = await wd.text(status).catch(() => '')
-        return [boot.tables.en.errUnreachable, boot.tables.en.errUnexpected].includes(text)
+        if (!status) return null
+        const text = (await wd.text(status).catch(() => '')) || ''
+        return [boot.tables.en.errUnreachable, boot.tables.en.errUnexpected].includes(text) ? text : null
       }, 'the localised probe reason', info.timeoutMs)
-      const message = await wd.text(await waitForElement(wd, CSS, '#status'))
       expect([boot.tables.en.errUnreachable, boot.tables.en.errUnexpected]).toContain(message)
       expect(await tryFind(wd, CSS, '#form-card')).toBeTruthy()
     })

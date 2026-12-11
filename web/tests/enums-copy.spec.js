@@ -24,4 +24,10 @@ describe('enums copy', () => {
       expect(enumsCopy.taskState.en[state]).toBeTruthy()
     }
   })
+
+  it('spanStatus covers every trace state, including skipped', () => {
+    for (const state of ['ok', 'error', 'input-required', 'skipped']) {
+      expect(enumsCopy.spanStatus.en[state]).toBeTruthy()
+    }
+  })
 })

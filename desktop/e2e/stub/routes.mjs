@@ -321,11 +321,12 @@ add('GET', /^\/api\/resources$/, (s, ctx) => {
   const q = (ctx.query.get('q') || '').trim().toLowerCase()
   const limit = Number(ctx.query.get('limit') || 0)
   const offset = Math.max(0, Number(ctx.query.get('offset') || 0))
-  // The searchable text of one row: name, display name and capabilities. A
-  // whole-record PUT can drop fields, so a missing value joins as nothing
-  // instead of turning the page into a crash.
+  // The searchable text of one row, matching agenthub's `matches()`: id, name,
+  // description, endpoint and tags. Display name and capabilities are rendered
+  // but deliberately not searched. A whole-record PUT can drop fields, so a
+  // missing value joins as nothing instead of turning the page into a crash.
   const haystack = (row) => [
-    row.id, row.name, row.display_name, ...(row.capabilities || []),
+    row.id, row.name, row.description, row.endpoint, ...(row.tags || []),
   ].map((value) => (typeof value === 'string' ? value : '')).join(' ').toLowerCase()
   const matches = (row) => !q || haystack(row).includes(q)
   // The kind tabs and the health summary describe the searched catalogue, not

@@ -65,7 +65,7 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
           CreatedAt: '2026-11-11T09:10:00Z', Origin: 'voice', Failed: false,
         })
         await waitFor(async () => (await wd.findAll(CSS, '.msg')).length > before, 'incremental SSE message')
-        expect(await pageText(wd)).toContain('live frame')
+        await waitForText(wd, 'live frame', info.timeoutMs)
       }
     })
   })
@@ -181,7 +181,7 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
       }, 'the suggestion card to go', info.timeoutMs)
       // Dismissal hides the panel entry, not the conversation: the message that
       // carried the suggestion is still there.
-      expect(await pageText(wd)).toContain('Try the refund policy')
+      await waitForText(wd, 'Try the refund policy', info.timeoutMs)
     })
   })
 
@@ -195,7 +195,7 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
         const seen = await requests()
         expect(seen.some((r) => r.method === 'DELETE' && r.path === '/api/threads/thread-1/messages')).toBe(true)
       }
-      expect(await pageText(wd)).toContain(t('thread', 'messagesEmpty'))
+      await waitForText(wd, t('thread', 'messagesEmpty'), info.timeoutMs)
     })
   })
 

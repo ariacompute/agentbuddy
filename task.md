@@ -2636,7 +2636,7 @@ v3 报告（评估对象 `5ef78ad`）的 §8 共 9 条建议，本轮做 1/2/3/4
   （`status` 重拉任务并收敛订阅，`span` 只重拉该任务）；卸载清定时器、关 SSE、`dispose()` 场景；
   `MutationObserver` 跟 `<html data-theme>` 重建配色
 - `views/OrgView.vue`：目录内容包进 `v-if`，拓扑面板懒挂载；目录分页 / 搜索 / 技能 / 预算逻辑不变
-- `lib/api.js`：新增 `getTaskSpans(id)`；`lib/copy/topology-copy.js`（30 键 × 13 语）、
+- `lib/api.js`：新增 `getTaskSpans(id)`；`lib/copy/topology-copy.js`（29 键 × 13 语）、
   `org-copy` 加 `tabCatalog` / `tabTopology` / `tabGroup`（13 语）
 - `style.css`：`--grade-custom`（暗 `#2e2e2e` / 亮 `#a8a8a8`）、`.kind-mark[data-kind='custom']`
   与 `.topo-*`；3D `import('three')` 单独分包
@@ -2777,8 +2777,8 @@ ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
 
 | 项 | 结果 |
 | --- | --- |
-| `cd web && bun run test:coverage` | 44 spec / **1182** 用例，四项 **100%**（15396 / 3037 / 622） |
-| `cd desktop && bun run test:coverage` | 25 spec / **499** 用例，四项 **100%**（3635 / 1341 / 261） |
+| `cd web && bun run test:coverage` | 44 spec / **1182** 用例，四项 **100%**（15396 / 3038 / 622） |
+| `cd desktop && bun run test:coverage` | 25 spec / **499** 用例，四项 **100%**（3635 / 1342 / 261） |
 | `make e2e`（Linux + WebKitGTK + xvfb，真二进制） | **16 spec / 143 用例全绿**，exit 0（首跑 5 红） |
 | `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | 16 passed / 127 skipped（81 条探针） |
 
@@ -2787,5 +2787,56 @@ ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
 
 截图：`make e2e` 顺带重跑了 `screenshots/{en,zh}`（26 张有变化）——06 现在显示 span label，
 07 显示「目录 / 拓扑」标签、kind 计数与 `1–4 of 4` 分页条、health 汇总；M60 记的「07 仍是旧目录页」这条就此清掉。
+
+- 未提交。
+
+
+## M63 — v5 评估：拓扑三项缺陷、E2E 等待、文档基线、Windows 清场（2026-12-11）
+
+### 1. 要求
+
+按 `agentbuddy-completeness-assessment-v5.md` §4 修复 P2-1 / P2-2 / P2-3 / P3-1 / P3-2 / P3-3 / P3-4 / P3-6；
+P3-5（重跑截图）不在本轮范围。
+
+### 2. 修复
+
+- **P2-1 目录搜索语义对齐**：stub 的 `q` 只匹配 `id / name / description / endpoint / tags`
+  （与 `registry.go` 的 `matches()` 一致），`display_name` / `capabilities` 只展示不搜索；
+  fixtures 给 `resource-1` 补 description、`resource-2` 补 tags；`api.js` 注释与 13 语
+  `searchPlaceholder` 改成真实字段；`e2e-stub-http.spec.js` 用逐字段命中 / 不命中矩阵钉住。
+- **P2-2 3D 场景泄漏**：新增 `web/src/lib/three-loader.js` 作为 `import('three')` 的测试缝；
+  `mountScene()` 发挂载令牌，`await` 之后复查 `disposed` / `mode` / 画布 / 令牌，过期挂载直接丢弃；
+  2D 切换与卸载都递增令牌。用例覆盖切换、卸载、异常三种过期路径，断言只构造一个 `WebGLRenderer`。
+- **P2-3 E2E「先读后等」**：`connect.spec.js` 4 处改 `waitForSelectorText` 并断言返回值；
+  `connectors.spec.js` 的 `runParked` 改 `waitForText`；另有 26 处 `expect(await pageText(wd))`
+  在点击 / 请求之后立即读取的断言改为等待文案。新增 `desktop/tests/e2e-spec-hygiene.spec.js`
+  静态禁止 `wd.text(await waitForElement(`。
+- **P3-1 SVG 44px 命中面**：`drawnNodes` 增加 `hitR: Math.max(r + 12, 30)`，每个节点首个子元素是
+  `.topo-hit` 透明圆（`pointer-events: all`）；E2E 量四个角的命中矩形 ≥43px 并改为点击命中圈开详情。
+- **P3-2 目录轮询降频**：`CATALOGUE_EVERY = 12`，5s 仍刷任务与活跃 span，整份目录约 60s 一次；
+  `document.hidden` 时整个轮询暂停。
+- **P3-3 非失败状态可见**：`enums-copy` 的 `spanStatus` 补 `skipped`（13 语）；
+  `.topo-edge.skipped` / `.topo-edge.input-required` 与对应 swatch 补线型，图例增到 5 项。
+- **P3-6 Windows 真执行**：`ci.yml` 的 `windows-latest` 矩阵改跑 `cargo test`；`spawn.rs` 新增
+  `#[cfg(windows)]` 超时清场用例（`ping -n 6` + 50ms 超时，断言 `error=timeout` / `exit_code=124` /
+  `duration_ms < 3000`），`start_kill` 兜底从此有执行证据。
+- **门禁稳定性（顺手）**：`e2e-harness-lifecycle.spec.js` 的「只留最后 40 个 chunk」原本假设
+  「一行输出 = 一个 `data` 事件」，全量并发时 pipe 合并会让断言随机红。现在把上限抽成
+  `keepLogTail()`，用例用合成 chunk 钉住 40 上限与丢弃顺序，真实子进程只断言「≤40 且尾部在」。
+
+### 3. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage` | 44 spec / **1192** 用例，四项 **100%**（15435 / 3051 / 623；并行跑分支总数会在 3051–3053 浮动，基线取无并行那次） |
+| `cd desktop && bun run test:coverage` | 26 spec / **500** 用例，四项 **100%**（3648 / 1343 / 262） |
+| `cd web && bun run build` | 通过；主包 705.50 kB（gzip 266.86）、three 分块 753.47 kB、CSS 42.00 kB |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | 16 passed / 127 skipped（16 spec / 143 用例，81 条探针） |
+| `cargo test` / `cargo check --all-targets` | 本机未执行：缺 `dbus-1` / `webkit2gtk-4.1` / `gtk+-3.0` 等系统包，`sudo` 需口令；Windows 目标 check 停在 `ring` 的 `lib.exe` 权限错误。执行证据交由 CI 两个矩阵。 |
+| 真机桌面 E2E | 本机未执行（同上）；P2-3 的改动由静态卫生守卫与契约模式兜底，权威验证待 CI/有依赖的环境。 |
+
+文档：`AGENTS.md` 的 web / desktop 覆盖率基线与 Windows 措辞更新；`task.md` M62 的分支数
+3037 / 1341 校正为 3038 / 1342，M60 的 `topology-copy` 键数 30 → 29；
+`releasenotes*.md` 补 v1.9.0 拓扑条目并刷新计数。
 
 - 未提交。

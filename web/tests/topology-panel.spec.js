@@ -8,6 +8,12 @@ import { setLang } from '../src/lib/use-copy.js'
 
 vi.mock('../src/lib/api.js')
 
+// The component asks this seam for the chunk, so a test can hold the import open
+// without touching the real module cache. No gate means the ordinary import.
+vi.mock('../src/lib/three-loader.js', () => ({
+  loadThree: () => globalThis.__threeGate ?? import('three'),
+}))
+
 // A stand-in for three: the scene factory only needs the handful of classes it
 // constructs, and this keeps the suite off WebGL entirely. `__noWebgl` makes the
 // renderer refuse and `__sceneBoom` makes the factory throw outside its own
@@ -82,6 +88,8 @@ vi.mock('three', () => {
     constructor(options) {
       if (globalThis.__noWebgl) throw new Error('no webgl')
       this.canvas = options.canvas
+      // Scenes are tracked so a leaked one is visible as an extra renderer.
+      ;(globalThis.__renderers ||= []).push(this)
     }
     setPixelRatio() {}
     setSize() {}
@@ -216,6 +224,8 @@ beforeEach(() => {
   document.body.innerHTML = ''
   globalThis.matchMedia = () => ({ matches: true })
   HTMLCanvasElement.prototype.getContext = () => null
+  globalThis.__renderers = []
+  delete globalThis.__threeGate
   listResources.mockReset()
   listTasks.mockReset()
   getTaskSpans.mockReset()
@@ -234,8 +244,37 @@ afterEach(() => {
   delete globalThis.matchMedia
   delete globalThis.requestAnimationFrame
   delete globalThis.cancelAnimationFrame
+  delete globalThis.__threeGate
+  delete globalThis.__renderers
   setLang('en')
 })
+
+// Holds the next `loadThree()` until the test releases or rejects it. The mock
+// loader returns this promise, so the chunk can land at a chosen point relative
+// to the user's mode switches; release resolves with the module the panel needs.
+function gateThree() {
+  let releaseGate
+  let reject
+  const promise = new Promise((resolve, fail) => {
+    releaseGate = resolve
+    reject = fail
+  })
+  globalThis.__threeGate = promise
+  return {
+    release: async () => releaseGate(await import('three')),
+    reject,
+  }
+}
+
+function captureFrames() {
+  const frames = []
+  globalThis.requestAnimationFrame = (fn) => {
+    frames.push(fn)
+    return frames.length
+  }
+  globalThis.cancelAnimationFrame = vi.fn()
+  return frames
+}
 
 async function mountPanel() {
   const mounted = mountWith(TopologyPanel)
@@ -250,6 +289,12 @@ describe('TopologyPanel', () => {
     expect(wrapper.findAll('.topo-column-title')).toHaveLength(6)
     const nodes = wrapper.findAll('.topo-node')
     expect(nodes).toHaveLength(3)
+    // The painted dot is small; a transparent circle carries the pointer target.
+    for (const node of nodes) {
+      const hit = node.find('.topo-hit')
+      expect(hit.exists()).toBe(true)
+      expect(Number(hit.attributes('r'))).toBeGreaterThanOrEqual(30)
+    }
     expect(wrapper.findAll('.topo-edge')).toHaveLength(3)
     expect(wrapper.findAll('.topo-row')).toHaveLength(3)
     // The active task marks its resources as running.
@@ -378,21 +423,70 @@ describe('TopologyPanel', () => {
     wrapper.unmount()
   })
 
+  it('paints the two non-failure hop statuses and lists them in the legend', async () => {
+    getTaskSpans.mockResolvedValue({
+      spans: [
+        { resourceId: 'mcp-1', status: 'skipped', startAt: '2026-01-02T00:00:02Z' },
+        { resourceId: 'skill-1', status: 'skipped', startAt: '2026-01-02T00:00:03Z' },
+        { resourceId: 'model-1', status: 'input-required', startAt: '2026-01-02T00:00:04Z' },
+      ],
+    })
+    const { wrapper } = await mountPanel()
+    expect(wrapper.findAll('.topo-edge.skipped')).toHaveLength(1)
+    expect(wrapper.findAll('.topo-edge.input-required')).toHaveLength(1)
+    expect(wrapper.findAll('.topo-legend .legend-item')).toHaveLength(5)
+    wrapper.unmount()
+  })
+
   it('ignores a poll that arrives while the previous one is still running', async () => {
     const { wrapper } = await mountPanel()
     let release = null
-    listResources.mockImplementation(
+    listTasks.mockImplementation(
       () => new Promise((resolve) => {
-        release = () => resolve({ resources: RESOURCES })
+        release = () => resolve({ tasks: TASKS })
       }),
     )
     intervals[0]()
     intervals[0]()
     release()
     await flushPromises()
-    // The first read after mount plus exactly one poll: the second tick was
-    // dropped because the first was still in flight.
+    // The mount read plus exactly one poll: the second tick was dropped because
+    // the first was still in flight.
+    expect(listTasks).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('reads the whole catalogue on its own slower cadence', async () => {
+    const { wrapper } = await mountPanel()
+    expect(listResources).toHaveBeenCalledTimes(1)
+    for (let tick = 1; tick < 12; tick += 1) {
+      intervals[0]()
+      await flushPromises()
+    }
+    // Eleven 5s ticks only touch tasks and spans; the catalogue is not re-read.
+    expect(listResources).toHaveBeenCalledTimes(1)
+    intervals[0]()
+    await flushPromises()
+    // The twelfth tick is the one-minute catalogue refresh.
     expect(listResources).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('suspends the whole poll while the document is hidden', async () => {
+    const { wrapper } = await mountPanel()
+    const resourcesBefore = listResources.mock.calls.length
+    const tasksBefore = listTasks.mock.calls.length
+    const spansBefore = getTaskSpans.mock.calls.length
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    try {
+      intervals[0]()
+      await flushPromises()
+    } finally {
+      delete document.hidden
+    }
+    expect(listResources.mock.calls.length).toBe(resourcesBefore)
+    expect(listTasks.mock.calls.length).toBe(tasksBefore)
+    expect(getTaskSpans.mock.calls.length).toBe(spansBefore)
     wrapper.unmount()
   })
 
@@ -540,11 +634,87 @@ describe('TopologyPanel', () => {
     wrapper.unmount()
   })
 
-  it('drops the scene when the panel closes while the 3D chunk is still loading', async () => {
+  it('loads the three chunk through the lazy loader seam', async () => {
+    // The real seam is mocked for the panel; importActual keeps it covered and
+    // pins that it still resolves the same namespace.
+    const actual = await vi.importActual('../src/lib/three-loader.js')
+    const THREE = await actual.loadThree()
+    expect(typeof THREE.WebGLRenderer).toBe('function')
+  })
+
+  it('keeps one scene when 3D is switched off and on while the chunk loads', async () => {
+    // The first mount is still waiting for three when the user leaves and comes
+    // back; only the newest mount may own a scene, or the first one leaks its
+    // animation loop forever.
+    const gate = gateThree()
+    const frames = captureFrames()
+    delete globalThis.matchMedia
+    const { wrapper } = await mountPanel()
+    const mode = wrapper.findAll('[data-group="mode"] button')
+    await mode[1].trigger('click')
+    await flushPromises()
+    await mode[0].trigger('click')
+    await flushPromises()
+    await mode[1].trigger('click')
+    await flushPromises()
+    await gate.release()
+    await flushPromises()
+
+    expect(globalThis.__renderers).toHaveLength(1)
+    expect(frames).toHaveLength(1)
+    wrapper.unmount()
+    expect(globalThis.cancelAnimationFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves 3D before the chunk lands without creating a scene', async () => {
+    const gate = gateThree()
+    const frames = captureFrames()
+    const { wrapper } = await mountPanel()
+    const mode = wrapper.findAll('[data-group="mode"] button')
+    await mode[1].trigger('click')
+    await flushPromises()
+    await mode[0].trigger('click')
+    await flushPromises()
+    await gate.release()
+    await flushPromises()
+
+    expect(globalThis.__renderers).toHaveLength(0)
+    expect(frames).toHaveLength(0)
+    expect(wrapper.find('.topo-note').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores a chunk failure from a mount the user already left', async () => {
+    const gate = gateThree()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { wrapper } = await mountPanel()
+    const mode = wrapper.findAll('[data-group="mode"] button')
+    await mode[1].trigger('click')
+    await flushPromises()
+    await mode[0].trigger('click')
+    await flushPromises()
+    gate.reject(new Error('chunk down'))
+    await flushPromises()
+
+    expect(globalThis.__renderers).toHaveLength(0)
+    expect(error).not.toHaveBeenCalled()
+    expect(wrapper.find('.topo-note').exists()).toBe(false)
+    wrapper.unmount()
+    error.mockRestore()
+  })
+
+  it('creates no scene when the panel closes while the 3D chunk is still loading', async () => {
+    const gate = gateThree()
+    const frames = captureFrames()
     const { wrapper } = await mountPanel()
     await wrapper.findAll('[data-group="mode"] button')[1].trigger('click')
-    wrapper.unmount()
     await flushPromises()
+    wrapper.unmount()
+    await gate.release()
+    await flushPromises()
+
+    expect(globalThis.__renderers).toHaveLength(0)
+    expect(frames).toHaveLength(0)
   })
 })
 

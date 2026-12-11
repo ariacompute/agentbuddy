@@ -81,7 +81,8 @@ desktop/
   `.connector-actions` 的这些声明（jsdom 无布局引擎，宽度只能由真浏览器量）。
 - **RTL**：`ar` 下 `document.documentElement.dir = 'rtl'`，布局一律逻辑属性
   （`margin-inline` / `inset-inline`）。
-- **无障碍**：触控目标 ≥44px；焦点环 2px + 2px offset；`prefers-reduced-motion: reduce` 下禁全部动效。
+- **无障碍**：触控目标 ≥44px（SVG 也不例外：拓扑节点用透明 `.topo-hit` 命中圈撑到直径 ≥60 用户单位，
+  E2E 量 `getBoundingClientRect()`）；焦点环 2px + 2px offset；`prefers-reduced-motion: reduce` 下禁全部动效。
 - **错误**：store 只存 `error.code`；文案经 `errors.js` + `copy/errors-copy.js` 本地化。
   新增错误码须登记三处（服务端 `httputil.Code*`、前端 `CODE_KEYS`、`errors-copy.js` 13 语）。
   `CODE_KEYS` 与服务端码表**全量对齐**（131 条 = 127 个 Go 码/JSON-RPC 消息 + 2 个中间件裸 JSON 码
@@ -118,8 +119,10 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1182** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（15396 条语句、3037 个分支、622 个函数、15396 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1192** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（15435 条语句、3051 个分支、623 个函数、15435 行；
+  并行跑时 V8 的分支总数会在 3051–3053 间浮动，语句/函数/行固定，基线取 `--no-file-parallelism`
+  那次）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -170,8 +173,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **499** 用例、
-  **3635** 语句、**1341** 分支、**261** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **500** 用例、
+  **3648** 语句、**1343** 分支、**262** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -217,7 +220,8 @@ desktop/
   （`hub/trace.go`，没有 `name`），轨迹视图按 `label || name` 渲染、把 `ok` / `error` 映射成
   `completed` / `failed`、其余原样交给样式表；`GET /api/resources` 也要按端点语义支持
   `q` / `kind` / `limit` / `offset` 并回 `{resources,total,counts,health}`（`limit: 0` = 全量，
-  `counts` / `health` 与 kind 过滤无关）。fixtures 与端点的偏差会让旅程在假数据上通过，
+  `counts` / `health` 与 kind 过滤无关；`q` 只匹配 `id` / `name` / `description` / `endpoint` /
+  `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。fixtures 与端点的偏差会让旅程在假数据上通过，
   而真实服务端一接就空白——traces 的 `name` 就是这样空过一轮的。
 - **测试不得留下全局状态**：任何 spec / 用例结束时必须复原它改过的东西——文件与目录、语言与主题、
   配置与环境变量、stub fixtures、WebView 路由与滚动位置、真实服务端写入的行。stub 用
@@ -323,10 +327,12 @@ desktop/
   状态与开关只经 `GET|POST /__shell/executor` 暴露，**网页视图不获得任何文件系统或命令执行权限**；
   拒绝原因是机器码（`root_unusable` / `command_not_allowed` / …），由工作台 13 语本地化。
 - **测试**：脚本走 `cd desktop && bun run test`（Vitest，无需 Rust 工具链，CI 的 `scripts` job）；
-  Rust 走 `cd desktop/src-tauri && cargo test`。本机（Windows）测试二进制因 Tauri 原生依赖
-  入口缺失无法启动，只能 `cargo test --no-run` 做编译校验；纯逻辑用例（i18n 表、托盘映射、
-  会话存取、执行节点的白名单/根目录/超时/截断、通知深链的入队/取用/转义）不依赖 AppHandle，
-  在 CI 上一跑即知。`i18n/copy.rs` 用 `include_str!` 读 `web/src/lib/languages.js` 钉住 13 语代码集，
+  Rust 走 `cd desktop/src-tauri && cargo test`，CI 的 **Linux 与 windows-latest 两个矩阵都实跑**
+  （Windows 侧因此真正执行 `procgroup_windows.rs` 与 `start_kill` 兜底，另有 `#[cfg(windows)]`
+  的超时清场用例）。本机 Windows 若没有 MSVC 工具链、或测试二进制缺 Tauri 原生入口起不来，
+  退回 `cargo check --all-targets` / `cargo test --no-run` 做编译校验，并在结论里如实标注未执行。
+  纯逻辑用例（i18n 表、托盘映射、会话存取、执行节点的白名单/根目录/超时/截断、通知深链的入队/取用/转义）
+  不依赖 AppHandle，在 CI 上一跑即知。`i18n/copy.rs` 用 `include_str!` 读 `web/src/lib/languages.js` 钉住 13 语代码集，
   改语言清单会在此处报错。
   **CI 跑 `cargo test` 前必须先 `make icons`**：`tauri::generate_context!` 在编译期读 `icons/`，
   而该目录被 gitignore，缺了连 `cargo check` 都过不去（`make desktop-test` / `make desktop-check`
@@ -343,7 +349,8 @@ desktop/
   实测）；`proxy/shell.rs` 的 `serve_healthz_once` 是范本。
   本机若 `cargo` 报 `untrusted mount point`（`~/.cargo/bin` 的 shim 起不来），直接调
   `%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe`（并把该目录
-  加到 `PATH` 以找到 `rustc`）即可完成 `cargo test --no-run` 的编译校验。
+  加到 `PATH` 以找到 `rustc`）即可完成 `cargo check --all-targets` 的编译校验——执行仍交给
+  CI 的 windows-latest。
   `.github/workflows/ci.yml` 的 desktop job 因此在 cargo 之前跑一次 `bun install --frozen-lockfile
   && bun run build`（Windows runner 无 `make`，所以写的是两条原生命令）。
 
@@ -408,8 +415,9 @@ desktop/
   深链 `/settings` 复用 `tap` → `window.location.hash`；每版本只发一次，跳过版本不再提醒。
 - **测试**：选源 / semver / 平台映射 / 24h 到期 / 跳过 / 失败回落均为不依赖 `AppHandle` 的
   inline tests；`web/tests/upgrade.spec.js` 用真 `api.js` + stub fetch 覆盖正常与异常双路径。
-  本机 Windows 的 Rust 测试二进制仍因原生依赖入口缺失无法启动，只能 `cargo check --all-targets`
-  / `cargo test --no-run`，CI（Linux）实跑。
+  CI 的 Linux 与 windows-latest 都实跑 `cargo test`（Windows 侧含执行节点超时清场用例）；
+  本机 Windows 若测试二进制起不来，只用 `cargo check --all-targets` / `cargo test --no-run`
+  做编译校验，并如实标注「未执行」。
 
 ## 常用命令
 

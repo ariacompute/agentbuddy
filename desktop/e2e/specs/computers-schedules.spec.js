@@ -29,7 +29,7 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
     await step(wd, 'computers-overview', async () => {
       await openComputers()
       expect((await wd.findAll(CSS, '.stats-strip .stat')).length).toBeGreaterThanOrEqual(5)
-      expect(await pageText(wd)).toContain(t('hub', 'sbCatalogTitle'))
+      await waitForText(wd, t('hub', 'sbCatalogTitle'), info.timeoutMs)
       // A live host with no docker/bwrap/gVisor exposes no provider at all, so
       // its catalogue rail is legitimately empty; only the stub seeds cards.
       expect(await tryFind(wd, CSS, '.catalog-rail')).toBeTruthy()
@@ -67,14 +67,14 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
 
       await clickContaining(wd, t('hub', 'computerTakeover'), { tag: 'button' })
       await waitForText(wd, t('hub', 'computerTakeoverHint'), info.timeoutMs)
-      expect(await pageText(wd)).toContain(t('hub', 'computerTakeoverOn'))
+      await waitForText(wd, t('hub', 'computerTakeoverOn'), info.timeoutMs)
       expect(await clickContaining(wd, t('hub', 'computerRelease'), { tag: 'button' })).toBeTruthy()
       // The state is deliberately local: the hub has no takeover channel, so
       // nothing may be sent for it.
       expect(await writes()).toBe(0)
 
       await waitFor(async () => !(await pageText(wd)).includes(t('hub', 'computerTakeoverOn')), 'release to clear the state')
-      expect(await pageText(wd)).toContain(t('hub', 'computerTakeover'))
+      await waitForText(wd, t('hub', 'computerTakeover'), info.timeoutMs)
     })
   })
 
@@ -120,7 +120,7 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
     await step(wd, 'schedules-overview', async () => {
       await openSchedules()
       for (const key of ['routerTitle', 'routerTriggers', 'schedulesTitle']) {
-        expect(await pageText(wd)).toContain(t('hub', key))
+        await waitForText(wd, t('hub', key), info.timeoutMs)
       }
       expect((await wd.findAll(CSS, '.stats-strip .stat')).length).toBeGreaterThanOrEqual(5)
       // Run history belongs to one goal: it is rendered only after a row is

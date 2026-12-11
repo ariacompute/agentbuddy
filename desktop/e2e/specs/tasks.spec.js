@@ -30,7 +30,7 @@ describe.skipIf(info.skipped)('F4 · tasks and traces', () => {
       const before = (await wd.findAll(CSS, '.grid.grid-2 > .card')).length
       if (info.backend === 'stub') expect(before).toBe(4)
       for (const label of [t('task', 'filterAll'), t('task', 'filterActive'), t('task', 'filterWaiting'), t('task', 'filterDone')]) {
-        expect(await pageText(wd)).toContain(label)
+        await waitForText(wd, label, info.timeoutMs)
       }
       await click(wd, CSS, '.row.row-wrap > button.btn.btn-sm:nth-of-type(4)')
       // The done filter is a client-side computed list: it can only narrow the

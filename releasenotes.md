@@ -133,6 +133,19 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   page-size change restarts at page one, unmounting drops a pending search, and the
   skill manuals are their own unwindowed read — a mixed page holding no skill is
   not "no skills registered".
+- **Catalogue topology**: the Org page has a second tab that draws the resource
+  and task graph two ways — a hand-written SVG layout and a three.js (WebGL)
+  scene, plus a text fallback when the context is refused. `three` loads lazily in
+  its own chunk, so the 2D view never downloads it, and a mount token makes a
+  3D→2D→3D toggle during that load discard the stale scene instead of leaking a
+  renderer and a 60fps animation loop. Flow edges are driven by real task spans
+  (`GET /api/tasks/{id}/spans`); the `skipped` and `input-required` hop statuses
+  get their own dash pattern and legend rows instead of looking healthy. Every
+  node carries a transparent `.topo-hit` circle at least 60 user units across
+  (≥43 CSS px measured), so the graph itself is a real 44px touch target and the
+  E2E journey clicks it. The whole catalogue is re-read about once a minute rather
+  than on every 5s poll, and polling pauses while the document is hidden; tasks and
+  their spans keep the 5s cadence.
 - **Conversation extras** (F11.4 / F12.2 / F12.3 / F14.4 / F15.2): a computer card
   carries a takeover switch that says it is UI-only and never calls an endpoint;
   the thread composer uploads a file to the shared-files store and keeps it as an
@@ -351,7 +364,7 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **41 spec files, 1115 cases**, all offline.
+  handler). **44 spec files, 1192 cases**, all offline.
 - **Every literal copy key is checked against its own namespace**:
   `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
   declares, and asserts every literal `t('key')` resolves to a non-empty English
@@ -376,9 +389,14 @@ The node lives in the Rust process. The web view only reads its state through
   so choosing a file before the mount read landed can no longer upload a clip the
   server will reject.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (13820 statements, 2581 branches, 551 functions,
-  13820 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (15435 statements, 3051 branches, 623 functions,
+  15435 lines). No defensive arm is left untested and no file is excluded from the
   report.
+- **The topology tab is tested at both ends**: jsdom cases pin the 2D projection,
+  the mount token's three stale paths (toggle, unmount, failed import), the
+  hit-circle geometry, the slower catalogue cadence with the hidden-document
+  pause, and the four edge statuses with their five-item legend; the E2E journey
+  measures every `.topo-hit` rectangle and clicks it to open the detail card.
 - **Assertions wait for effects, not for a tick.** One `flushPromises` after a
   click is a race the moment the machine is busy: the click's promise chain can
   settle after the assertion. `testTimeout`/`hookTimeout` are 20s (booting the
@@ -387,12 +405,13 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **25 spec files, 498 cases** over the icon encoder, the version
+  of trusting them: **26 spec files, 500 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
-  assembly (collect / manifest / verify, every rejection included) and the
-  entry-point helper — **100%** of statements, lines, branches and functions
-  (3580 / 3580 / 1312 / 258), again with no exclusion. It needs no Rust toolchain, so
-  CI runs it as its own job. The icon case asserts which five files were written
+  assembly (collect / manifest / verify, every rejection included), the
+  entry-point helper and an E2E spec-hygiene scan — **100%** of statements, lines,
+  branches and functions (3648 statements, 3648 lines, 1343 branches and 262
+  functions over `e2e/**` and `scripts/**`, with no exclusion). It
+  needs no Rust toolchain, so CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
   `src-tauri/icons` holds exactly five entries: `tauri icon` leaves android/,
   ios/ and the Square*Logo set in the same directory.
@@ -407,26 +426,28 @@ The node lives in the Rust process. The web view only reads its state through
   rewriting, streaming, the origin gate), config (language fallback, per-server
   session storage, the plaintext migration), i18n (every locale carries every key
   in English order, codes pinned to `web/src/lib/languages.js`) and the tray
-  mapping — 291 cases, including this round's tray badge (`badge_text` /
-  `title_for`: zero, `99+`, one assertion per language) and five for static
-  file serving (the real `app_version_stamp()` shape instead of a copy of its
+  mapping — 291 cases on Linux plus one Windows-only case, including this round's
+  tray badge (`badge_text` / `title_for`: zero, `99+`, one assertion per language),
+  five for static file serving (the real `app_version_stamp()` shape instead of a copy of its
   format string; a client route answered with the shell and a **per-response**
   CSP nonce; a missing asset as a 404 rather than the SPA fallback; immutable
   caching for `assets/` against `no-cache` everywhere else; the about page's
-  boot `page`). They run on
-  Linux (WSL2) and in CI; the Windows test binary cannot start in this environment,
-  so there they are compile-verified only. CI now writes the Linux run into
-  `GITHUB_STEP_SUMMARY` and uploads `desktop-test.log`, and
-  `make desktop-test-report` produces the same summary locally.
+  boot `page`), and a Windows timeout case that proves the `start_kill` fallback
+  stops a slow `ping` instead of waiting it out. CI runs `cargo test` on **both**
+  the Linux and Windows matrices; a local Windows host without the native entry
+  point falls back to `cargo check --all-targets`, reported as not executed. CI
+  writes the Linux run into `GITHUB_STEP_SUMMARY` and uploads
+  `desktop-test.log`, and `make desktop-test-report` produces the same summary
+  locally.
 - **The desktop lane drives the real client**: `desktop/e2e` launches the debug
   binary through `tauri-driver` and `WebKitWebDriver`, reads visible text and
   clicks elements, and asserts through the request log rather than through the
-  store — **16 spec files / 139 cases**, Linux is the authoritative platform and
+  store — **16 spec files / 143 cases**, Linux is the authoritative platform and
   any other host records itself as advisory. The stub behind it answers every
   endpoint the screens call, including the three this round added for abilities
   (one record, the resolved package, the delivery that answers a task id), and
   replaces a resource wholesale on `PUT` exactly like agenthub, so the contract
-  case can prove that an omitted `status` stays omitted. Eleven of those cases
+  case can prove that an omitted `status` stays omitted. Sixteen of those cases
   need no Rust toolchain at all, which is what CI runs first. Two isolation
   faults surfaced here and are fixed: navigating to the hash the screen already
   sits on fires no `hashchange`, so the new journey remounts before asserting
@@ -441,7 +462,7 @@ The node lives in the Rust process. The web view only reads its state through
   before its POST landed, a notification card located by "the first section that
   contains a number field". All four now wait for the effect (and the settings
   card carries a `data-settings` marker instead of a positional XPath); three
-  consecutive full runs pass 139/139 with no failures. The eight new journeys are
+  consecutive full runs pass 143/143 with no failures. The eight new journeys are
   this round's five §3.1 features plus the thread persona avatar: takeover is
   UI-only (asserted by counting `/api/computers` writes), a file uploaded through
   the paperclip survives a reload, a browser-origin turn renders as an action
@@ -454,7 +475,12 @@ The node lives in the Rust process. The web view only reads its state through
   next case's navigation into a half-booted document, and an `open()` satisfied by
   the sidebar's own `section.card` while the knowledge list was still loading —
   now wait for the element's text, the route plus composer after the reload, and
-  `article.card` respectively.
+  `article.card` respectively. This round extends the same rule across the suite:
+  four `wd.text(await waitForElement(…))` sites in `connect.spec.js` (the Arabic
+  label that read as `''`), a post-request text read in `connectors.spec.js`, and
+  twenty-six read-after-click assertions now wait for the text itself with
+  `waitForSelectorText` / `waitForText`. `desktop/tests/e2e-spec-hygiene.spec.js`
+  fails any spec that reintroduces the read-before-render pattern.
 - **The harness takes its processes down by process group.** `xvfb-run` wraps
   `tauri-driver`, which spawns the app and `WebKitWebDriver`; killing only the
   `xvfb-run` script left `Xvfb` and the native driver behind, and a leaked
@@ -463,4 +489,4 @@ The node lives in the Rust process. The web view only reads its state through
   POSIX, the whole group gets `SIGTERM` and then `SIGKILL`, and teardown asks the
   port whether it is free (reaping once more by image name if not), recording
   `nativeDriverPortReleased` in `run.json`. The E2E document's case count is back
-  in step with the suite: 16 specs / 139 cases.
+  in step with the suite: 16 specs / 143 cases.

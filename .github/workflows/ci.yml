@@ -23,8 +23,9 @@
 # `tauri::generate_context!`, which reads desktop/src-tauri/icons/ at compile
 # time. That directory is git-ignored, so icons must be re-derived (bun run
 # icons) before cargo can compile — otherwise even `cargo check` fails.
-# On Windows the Tauri native test entry cannot launch, so the matrix drops to
-# `cargo test --no-run` (compile-only), matching the AGENTS.md guidance.
+# Both hosts run the suite. Windows exists to execute the Windows-only cleanup
+# branch (procgroup_windows and the direct-child start_kill fallback), so it must
+# not fall back to compile-only.
 #
 # Both compile jobs first assert the updater public key's cross-file contract
 # (upgrade/mod.rs ↔ tauri.conf.json). The published summaries carry the run URL,
@@ -107,8 +108,7 @@ jobs:
           - os: ubuntu-22.04
             command: cargo test
           - os: windows-latest
-            # Tauri native test entry cannot launch on Windows CI; compile only.
-            command: cargo test --no-run
+            command: cargo test
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -183,8 +183,7 @@ jobs:
           cargo install cargo-llvm-cov --locked
           cargo llvm-cov --summary-only --fail-under-lines 88 | tee desktop-coverage.log
 
-      # Windows CI cannot start the Tauri native test binary, so it compiles only.
-      - name: Cargo test (Windows, compile only)
+      - name: Cargo test (Windows)
         if: matrix.os != 'ubuntu-22.04'
         working-directory: desktop/src-tauri
         run: ${{ matrix.command }}

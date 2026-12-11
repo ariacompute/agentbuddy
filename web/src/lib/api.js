@@ -374,8 +374,8 @@ export function subscribeTaskEvents(id, since, handlers = {}) {
 //
 // `limit` / `offset` are the server's page window (0..200, `limit: 0` means the
 // whole catalogue) and the answer reports `total`, so a screen can say "1–25 of
-// 137" without ever holding the catalogue. `q` spans name, display name and
-// capabilities server-side, which is why the search box sends it instead of
+// 137" without ever holding the catalogue. `q` matches id, name, description,
+// endpoint and tags server-side, which is why the search box sends it instead of
 // filtering what arrived.
 export const listResources = (kind, options) => {
   const params = []

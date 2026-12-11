@@ -368,6 +368,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_slow_windows_command_is_stopped_at_the_deadline() {
+        // `ping -n 6` runs for about five seconds. The 50ms deadline must return
+        // through terminate_tree -> start_kill; if the fallback did not run,
+        // wait() would block until ping finished and the duration check would
+        // fail. This is the execution evidence F17.7 asks for on Windows.
+        let (policy, dir) = policy_for(&["ping"]);
+        let outcome = run(
+            &policy,
+            &ExecRequest {
+                command: "ping".into(),
+                args: vec!["-n".into(), "6".into(), "127.0.0.1".into()],
+                timeout_ms: 50,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(outcome.error, "timeout");
+        assert_eq!(outcome.exit_code, 124);
+        assert!(
+            outcome.duration_ms < 3000,
+            "the direct-child kill must end the wait promptly (took {}ms)",
+            outcome.duration_ms
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn stdin_is_piped_to_the_command() {
