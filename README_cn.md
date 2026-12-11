@@ -53,13 +53,14 @@
 - 按 URL 连接任意 agenthub 服务端。会话保存在 HttpOnly Cookie 中，由环回代理复用，
   工作台始终以同源方式通信。连接探测与回源转发都直连该地址，不继承宿主进程的
   `HTTP(S)_PROXY` 环境变量。
-- Agent、会话线程（单选 / 多选删除并二次确认、详情页可返回会话列表、二次确认后清空全部消息
-  并保留线程与任务，13 语全量文案）、
+- Agent、会话线程（单选 / 多选删除并二次确认、每个会话详情页到列表的本地化返回链接、二次确认后
+  清空全部消息并保留线程与任务，13 语全量文案）、
   任务追踪、审批（HITL 挂起/恢复）、通道（Slack / Teams / Telegram / SMS webhook）、
   连接器（按策略放行的动作）、能力下发（把 MCP 服务与 Skill 手册绑定到智能体，预览解析出的
   能力包并作为一条任务下发），以及语音（录音 → 转写 → 委派）。
-- 「组织」页现在有「目录 / 拓扑」两个标签：目录保持服务端分页，拓扑把任务真正触达的资产画成图——
-  2D 手写 SVG 与 3D three.js / WebGL（3D 按需分包），含任务流、agent 绑定、5s 轮询与任务 SSE 实时增补。
+- 「组织」页有「目录 / 拓扑」两个标签：目录保持服务端分页，拓扑把任务真正触达的资产画成图——
+  2D 手写 SVG 与 3D three.js / WebGL（3D 按需分包），在此基础上还叠加任务流、agent 绑定、5s
+  轮询与任务事件实时推送。
 - 自动更新：并发探测 GitHub 与 Gitee，取可用且最快的一源，失败自动切到另一源；启动即查、
   此后每天一次，按本地操作系统与 CPU 架构匹配签名安装包，一键验签升级后重启。设置里可关闭
   自动检查，也可跳过某个版本。
@@ -111,8 +112,7 @@
 ## 🗺 图示
 
 四张可交互图分别说明运行时架构、一次 A2A 委派、任务状态机与两端资源授权。
-每张都是单文件 HTML，可在线打开；也可以 clone 仓库后直接打开 `docs/diagrams/` 里的文件，无需服务端，
-离线效果一致。
+每张都是单文件 HTML，可在线打开；也可以 clone 仓库后直接打开 `docs/diagrams/` 里的文件，无需服务端。
 
 | 图示 | 可交互 | 静态预览 |
 | --- | --- | --- |
@@ -121,7 +121,7 @@
 | 任务状态机 | [打开](https://ariacompute.github.io/agentbuddy/diagrams/agenthub-agentbuddy.lifecycle.html) | [PNG](diagrams/agenthub-agentbuddy.lifecycle.png) |
 | 资源授权 | [打开](https://ariacompute.github.io/agentbuddy/diagrams/agenthub-agentbuddy.grants.html) | [PNG](diagrams/agenthub-agentbuddy.grants.png) |
 
-![AgentHub + AgentBuddy 运行时架构](diagrams/agenthub-agentbuddy.architecture.png)
+![中文版运行时架构图](diagrams/agenthub-agentbuddy.architecture.png)
 
 <div align="right">
 
@@ -139,7 +139,7 @@ make desktop-dev  # 用刚构建好的控制台启动外壳
 make build        # 控制台 + 当前平台的安装包
 ```
 
-也可完全用 bun 逐步构建（不依赖 make）。Tauri 图标由
+也可完全用 bun 逐步构建（不依赖 `make`）。Tauri 图标由
 `desktop/assets/app-icon.png` 派生，位于 `desktop/src-tauri/icons/`
 （该目录已被 git 忽略，属构建产物，见 `.gitignore`），因此在执行
 `tauri build` / `tauri dev` 前需先运行 `bun run icons`：
@@ -173,8 +173,8 @@ make smoke                           # 两条跨进程冒烟（见下）
 
 `make smoke` 跑那两条真正走 socket 的用例，且只连 `127.0.0.1`，不出机器：
 
-- `make web-smoke`——真 `api.js` + Pinia store 对 `node:http` 桩：`refreshAll()` 打到每个端点、
-  通知 POST 带本地化标题到达、401 记为 `authExpired`、连接被拒记为 `offline`（绝不误判为会话过期）。
+- `make web-smoke`——真 API 客户端 + Pinia store 对 `node:http` 桩：`refreshAll()` 打到每个端点、
+  系统通知 POST 带本地化标题到达、401 记为 `authExpired`、连接被关闭记为 `offline`（绝不误判为会话过期）。
 - `make desktop-smoke`——真上游 `TcpListener` + 真 `axum::serve` 代理 + 真 `reqwest` 客户端：
   无 token → 401，bootstrap nonce → Cookie，`/api` 转发且上游 `Set-Cookie` 被重写，
   `/__shell/notify` 回机器码，外来 `Origin` → 403。
@@ -196,7 +196,7 @@ E2E_SERVER_URL=http://127.0.0.1:3500 \
 E2E_LIVE_EMAIL=... E2E_LIVE_PASSWORD=... make e2e-live  # 真实 agenthub 全量旅程
 ```
 
-前置条件、环境变量、Windows 本机差异与产物说明见 `desktop/e2e/README.md`。
+前置条件、环境变量与产物说明见 `desktop/e2e/README.md`。
 
 如需对真实桌面客户端批量生成截图（16 屏 × 英文 / 中文），见 `desktop/e2e/README.md`
 中的[截图生成](desktop/e2e/README.md#screenshot-generation-live-mode-only)。
@@ -246,7 +246,7 @@ WebView2 + msedgedriver 属于 best effort，权威全量仍以 Linux CI 为准�
 
 通过 [`.github/workflows/release.yml`](.github/workflows/release.yml) 构建并发布安装包。
 每次 release 恰好 9 个 assets：下表 6 个下载，加 `latest.json`、`latest-gitee.json`
-与 `SHA256SUMS`。**不再发布**独立的签名更新包、`.sig` 或 `updater-*.json`。
+与 `SHA256SUMS`。发布页上不再有独立更新包、`.sig` 与 `updater-*.json`。
 
 | 平台          | 便携版                  | 安装包          |
 | ------------- | ----------------------- | --------------- |
@@ -287,7 +287,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 
 ## 🖥 执行环境
 
-「计算机」屏是执行环境控制台的只读视图：按隔离层分组的后端目录（容器 / 用户态内核 / microVM /
+「计算机」屏是执行环境控制台的视图：按隔离层分组的后端目录（容器 / 用户态内核 / microVM /
 进程沙盒 / 平台层 / 远端节点 / off）、每一项的可用性与不可用原因、五指标水位条、带倒计时的租约卡片，
 以及可试跑命令的审计抽屉。全部数据来自 agenthub——桌面端不探测运行时，也不自行判断哪种后端安全。
 每张卡片还带一个**接管**开关（F11.4）：界面明确标注「仅界面状态」，不调用任何端点，因为服务端尚未提供接管通道。
