@@ -318,7 +318,31 @@ add('GET', /^\/api\/knowledge$/, (s, ctx) => {
 })
 add('GET', /^\/api\/resources$/, (s, ctx) => {
   const kind = ctx.query.get('kind')
-  return json({ resources: kind ? s.fixtures.resources.filter((r) => r.kind === kind) : s.fixtures.resources })
+  const q = (ctx.query.get('q') || '').trim().toLowerCase()
+  const limit = Number(ctx.query.get('limit') || 0)
+  const offset = Math.max(0, Number(ctx.query.get('offset') || 0))
+  // The searchable text of one row: name, display name and capabilities. A
+  // whole-record PUT can drop fields, so a missing value joins as nothing
+  // instead of turning the page into a crash.
+  const haystack = (row) => [
+    row.id, row.name, row.display_name, ...(row.capabilities || []),
+  ].map((value) => (typeof value === 'string' ? value : '')).join(' ').toLowerCase()
+  const matches = (row) => !q || haystack(row).includes(q)
+  // The kind tabs and the health summary describe the searched catalogue, not
+  // the current window — a tab must not read 0 because the page in view belongs
+  // to another kind. They are therefore computed before `kind` narrows the set.
+  const searched = s.fixtures.resources.filter(matches)
+  const counts = {}
+  const health = {}
+  for (const row of searched) {
+    counts[row.kind] = (counts[row.kind] || 0) + 1
+    const state = row.health || 'unknown'
+    health[state] = (health[state] || 0) + 1
+  }
+  const rows = kind ? searched.filter((row) => row.kind === kind) : searched
+  // `limit: 0` is the server's whole-catalogue window, not an empty page.
+  const page = limit > 0 ? rows.slice(offset, offset + limit) : rows.slice(offset)
+  return json({ resources: page, total: rows.length, counts, health })
 })
 // Named lookup for one page's referenced ids. Reading one row at a time meant a
 // task list with 25 agents made 25 requests, so the console asks once and the

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, cancelDialog, click, clickCopy, confirmDialog, clickContaining, navigateHash,
-  pageText, remount, step, waitForElement, waitForText, waitFor, tryFind, type,
+  pageText, remount, scrollToTop, step, waitForElement, waitForGone, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { ariaSelector, errorMessage, t } from '../driver/selectors.mjs'
 
@@ -12,6 +12,15 @@ const { info, wd, proxy, reset, requests, fixtures } = e2eContext()
 async function openOrg() {
   await navigateHash(wd, '/org', info.timeoutMs)
   await waitForElement(wd, CSS, '.org-grid, .empty', info.timeoutMs)
+}
+async function openTopology() {
+  // Remount so a tab or scope picked by an earlier case cannot leak in, then
+  // wait for the drawing itself: the stage card paints while the first read is
+  // still in flight, so counting right after `.topo-stage` counts nothing.
+  await remount(wd, '/org', info.timeoutMs)
+  await waitForElement(wd, CSS, '.org-grid, .empty', info.timeoutMs)
+  await clickCopy(wd, 'org', 'tabTopology')
+  await waitForElement(wd, CSS, '.topo-svg', info.timeoutMs)
 }
 async function openChannels() {
   // Always remount: an unfinished dialog would otherwise stay open (setting the
@@ -48,23 +57,122 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
     })
   })
 
+  it.skipIf(!fixtures)('searches the catalogue on the server and states the window it got', async () => {
+    await step(wd, 'org-search', async () => {
+      const range = (from, to, total) => t('org', 'pageRange')
+        .replace('{from}', String(from))
+        .replace('{to}', String(to))
+        .replace('{total}', String(total))
+      await openOrg()
+      await type(wd, CSS, '.org-search', 'refund')
+      // The search runs on the server: the request carries `q`, not a filter
+      // applied to the page already in memory.
+      await waitFor(
+        async () => (await requests()).some((r) => r.path === '/api/resources' && (r.query || '').includes('q=refund')),
+        'the server-side search',
+        info.timeoutMs,
+      )
+      await waitForText(wd, 'Refund skill', info.timeoutMs)
+      await waitForText(wd, range(1, 1, 1), info.timeoutMs)
+      const searched = await pageText(wd)
+      expect(searched).not.toContain('Jira MCP')
+      expect(searched).not.toContain('Planner')
+
+      // Clearing the box asks again and reports the whole catalogue's window.
+      // (An empty string is not a valid element-send-keys payload, and the
+      // driver's clear command fires no input event, so the word is deleted the
+      // way a user would: the cursor is at its end, so Backspace runs the model.)
+      const box = await waitForElement(wd, CSS, '.org-search', info.timeoutMs)
+      await wd.type(box, '\uE003'.repeat(8))
+      await waitForText(wd, range(1, 4, 4), info.timeoutMs)
+    })
+  })
+
   it('draws the task topology behind the Org screen’s second tab', async () => {
     await step(wd, 'org-topology', async () => {
-      await openOrg()
-      await clickCopy(wd, 'org', 'tabTopology')
-      await waitForElement(wd, CSS, '.topo-stage', info.timeoutMs)
+      await openTopology()
+      if (!fixtures) return
       // Six fixed columns come from KINDS, so an empty lane still gets a header.
       expect((await wd.findAll(CSS, '.topo-column-title')).length).toBe(6)
-      // The stub's task carries spans, so the in-use scope has something to draw.
-      await waitFor(async () => (await wd.findAll(CSS, '.topo-node')).length > 0, 'a topology node', info.timeoutMs)
+      // In use: the agent the task ran on, its mcp and the skill the agent
+      // binds. The fourth catalogue entry is untouched, so it is not drawn.
       const nodes = await wd.findAll(CSS, '.topo-node')
-      if (nodes.length) {
-        await wd.click(nodes[0])
-        await waitForElement(wd, CSS, '.topo-detail', info.timeoutMs)
-      }
-      // Back to the catalogue: the panel and its polling are unmounted with it.
+      expect(nodes.length).toBe(3)
+      // The list is the same projection as the drawing, not a second read.
+      expect((await wd.findAll(CSS, '.topo-row')).length).toBe(nodes.length)
+      // Two spans on two resources make one flow hop; the agent's bindings add
+      // one bind edge (the mcp hop merged into the flow edge).
+      const flow = await wd.findAll(CSS, '.topo-edge.flow')
+      expect(flow.length).toBe(1)
+      expect((await wd.findAll(CSS, '.topo-edge.bind')).length).toBe(1)
+      // task-4's last span ended with `error`, so the hop it shares carries it.
+      expect(await wd.attribute(flow[0], 'class')).toContain('error')
+    })
+  })
+
+  it('opens a node’s details and unmounts the panel with the tab', async () => {
+    await step(wd, 'org-topology-detail', async () => {
+      await openTopology()
+      // The list rows are real buttons; WebKit refuses a click on the SVG
+      // group, and the two views share one selection.
+      const rows = await wd.findAll(CSS, '.topo-row')
+      const name = await wd.attribute(rows[0], 'title')
+      await wd.click(rows[0])
+      await waitForElement(wd, CSS, '.topo-detail', info.timeoutMs)
+      // The drawing marks the same resource, the card names it, and six facts
+      // describe it.
+      const selected = await waitForElement(wd, CSS, '.topo-node.selected', info.timeoutMs)
+      expect(await wd.attribute(selected, 'aria-label')).toBe(name)
+      expect((await wd.findAll(CSS, '.topo-facts > div')).length).toBe(6)
+      await waitForText(wd, name, info.timeoutMs)
+      // Back to the catalogue: the panel is unmounted, not merely hidden, so
+      // its stage and its 5s poll go with it. Selecting a node scrolled the
+      // page, and the sticky header swallows a click on the tab row otherwise.
+      await scrollToTop(wd)
       await clickCopy(wd, 'org', 'tabCatalog')
       await waitForElement(wd, CSS, '.org-grid', info.timeoutMs)
+      await waitForGone(wd, CSS, '.topo-stage', info.timeoutMs)
+    })
+  })
+
+  it('switches the topology scope and round-trips through the 3D view', async () => {
+    await step(wd, 'org-topology-scope', async () => {
+      await openTopology()
+      const inUse = (await wd.findAll(CSS, '.topo-node')).length
+      // The two scopes are addressed by their group: "Catalogue" is also the
+      // name of the first tab, so a text locator would click the wrong button.
+      const scope = await wd.findAll(CSS, '[data-group="scope"] button')
+      await wd.click(scope[1])
+      // The catalogue holds one asset no task touched, so "all assets" grows.
+      await waitFor(
+        async () => (await wd.findAll(CSS, '.topo-node')).length > inUse,
+        'the all-assets graph',
+        info.timeoutMs,
+      )
+      await wd.click(scope[0])
+      await waitFor(
+        async () => (await wd.findAll(CSS, '.topo-node')).length === inUse,
+        'the in-use graph',
+        info.timeoutMs,
+      )
+
+      const mode = await wd.findAll(CSS, '[data-group="mode"] button')
+      await wd.click(mode[1])
+      // WebKitGTK may refuse WebGL outright; the panel then explains the
+      // fallback and keeps the flat drawing. Either answer is the contract.
+      await waitFor(
+        async () => Boolean(await tryFind(wd, CSS, '.topo-canvas')) || (await pageText(wd)).includes(t('topology', 'fallback2d')),
+        'the 3D canvas or its fallback note',
+        info.timeoutMs,
+      )
+      const canvas = await tryFind(wd, CSS, '.topo-canvas')
+      if (canvas) {
+        await clickCopy(wd, 'topology', 'resetView')
+      }
+      await wd.click(mode[0])
+      await waitForElement(wd, CSS, '.topo-svg', info.timeoutMs)
+      // The flat drawing survives the round trip with its projection intact.
+      expect((await wd.findAll(CSS, '.topo-node')).length).toBe(inUse)
     })
   })
 

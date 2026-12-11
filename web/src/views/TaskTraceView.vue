@@ -24,6 +24,18 @@ const isWaiting = computed(() => state.value === 'input-required')
 const isActive = computed(() => ['submitted', 'working'].includes(state.value))
 const spans = computed(() => task.value?.spans || [])
 
+// The server's span carries `label` (hub/trace.go); older builds sent `name`.
+// Reading only one of them renders an empty column against the other.
+const spanLabel = (span) => span.label || span.name || ''
+
+// Span outcomes are ok / error / input-required / skipped, while the dot knows
+// the task states; map the two that differ and leave the rest to the stylesheet.
+const spanState = (span) => {
+  if (span.status === 'ok') return 'completed'
+  if (span.status === 'error') return 'failed'
+  return span.status || 'failed'
+}
+
 function reached(step) {
   const cur = ORDER[state.value]
   return cur !== undefined && ORDER[step] !== undefined && cur >= ORDER[step]
@@ -117,8 +129,8 @@ onUnmounted(() => sub && sub.close())
         <div v-if="spans.length === 0" class="muted" style="font-size:12px">{{ t('spansEmpty') }}</div>
         <div v-else class="spans">
           <div v-for="(span, i) in spans" :key="i" class="span-row">
-            <span class="state-dot" :data-state="span.status === 'ok' ? 'completed' : 'failed'" />
-            <span class="name truncate">{{ span.name }}</span>
+            <span class="state-dot" :data-state="spanState(span)" />
+            <span class="name truncate">{{ spanLabel(span) }}</span>
             <span class="spacer" />
             <span class="dur">{{ formatDuration(span.durationMs) }}</span>
           </div>

@@ -257,7 +257,14 @@ describe('tasks', () => {
   it('serves one task’s spans and 404s an unknown task', async () => {
     const res = await call('GET', '/api/tasks/task-1/spans')
     expect(res.status).toBe(200)
-    expect(res.json.spans.map((span) => span.name)).toEqual(['plan', 'invoke'])
+    // The shape is the server's (hub/trace.go): label, taskId, the resource
+    // the step ran on and its wall clock — no `name` for a console to read by
+    // accident.
+    expect(res.json.spans.map((span) => span.label)).toEqual(['plan the run', 'call create_issue'])
+    expect(res.json.spans[0]).toMatchObject({
+      taskId: 'task-1', resourceId: 'resource-1', status: 'ok',
+    })
+    expect(Number.isNaN(Date.parse(res.json.spans[0].startAt))).toBe(false)
     // The topology graph tolerates a task that never recorded a trace: the
     // stub answers an empty list rather than 404ing the whole request.
     delete stub.state.fixtures.tasks.find((task) => task.id === 'task-2').spans
@@ -408,9 +415,40 @@ describe('knowledge and resources', () => {
     expect((await call('GET', '/api/knowledge?agentId=agent-2')).json).toHaveLength(1)
   })
 
-  it('lists resources and filters by kind', async () => {
-    expect((await call('GET', '/api/resources')).json.resources).toHaveLength(3)
-    expect((await call('GET', '/api/resources?kind=skill')).json.resources).toHaveLength(1)
+  it('windows and searches the catalogue the way the server does', async () => {
+    const all = await call('GET', '/api/resources')
+    expect(all.json.resources).toHaveLength(4)
+    expect(all.json.total).toBe(4)
+    // Counts and the health summary cover the whole catalogue: the kind tabs
+    // must not read 0 because the page in view belongs to another kind.
+    expect(all.json.counts).toEqual({ agent: 1, skill: 2, mcp: 1 })
+    expect(all.json.health).toEqual({ healthy: 3, degraded: 1 })
+
+    const skills = await call('GET', '/api/resources?kind=skill')
+    expect(skills.json.resources.map((r) => r.id)).toEqual(['resource-2', 'resource-3'])
+    expect(skills.json.total).toBe(2)
+    expect(skills.json.counts).toEqual({ agent: 1, skill: 2, mcp: 1 })
+
+    // limit 0 is the whole-catalogue window, not an empty page.
+    const page = await call('GET', '/api/resources?limit=2&offset=1')
+    expect(page.json.resources.map((r) => r.id)).toEqual(['resource-2', 'connector-1'])
+    expect(page.json.total).toBe(4)
+    expect((await call('GET', '/api/resources?limit=0')).json.resources).toHaveLength(4)
+
+    // Search is case-insensitive and also looks at capabilities.
+    const searched = await call('GET', '/api/resources?q=REFUND')
+    expect(searched.json.resources.map((r) => r.id)).toEqual(['resource-2'])
+    expect(searched.json.total).toBe(1)
+    const both = await call('GET', '/api/resources?kind=skill&q=legacy')
+    expect(both.json.resources.map((r) => r.id)).toEqual(['resource-3'])
+
+    // A whole-record PUT can drop capabilities and health; the listing still
+    // answers — no capability to search, and a health bucket for the missing one.
+    await call('PUT', '/api/resources/resource-1', { body: { kind: 'skill', name: 'planner' } })
+    const trimmed = await call('GET', '/api/resources?q=planner')
+    expect(trimmed.json.resources.map((r) => r.id)).toEqual(['resource-1'])
+    expect(trimmed.json.counts).toEqual({ skill: 1 })
+    expect(trimmed.json.health).toEqual({ unknown: 1 })
   })
 
   it('creates with a generated id, and with the client-supplied one', async () => {
@@ -690,7 +728,7 @@ describe('control plane', () => {
     const res = await call('GET', '/__e2e/state')
     expect(res.json).toMatchObject({
       threads: 2, tasks: 4, channels: 2, connectors: 2, approvals: 1, files: 1,
-      schedules: 1, knowledge: 2, resources: 3, signedIn: true,
+      schedules: 1, knowledge: 2, resources: 4, signedIn: true,
     })
   })
 

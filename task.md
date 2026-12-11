@@ -2730,3 +2730,62 @@ ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
 
 - 未提交。
 
+
+## M62 — 桌面 E2E 加深：拓扑标签、跨仓库 span 契约、目录搜索（2026-12-11）
+
+### 1. 要求
+
+「更新 agentbuddy，完善 e2e 测试」：在 Linux 权威环境跑真二进制，把组织页最新的拓扑标签与目录搜索补进旅程，
+并让 stub 的字段与 agenthub 对齐。
+
+### 2. 首跑发现的三个真问题
+
+- **拓扑旅程从未真跑过**（M60 只跑了单测）：真二进制上 `.topo-stage` 卡片先出现、SVG 后到，断言在列数上直接红；
+  且 stub 的任务 span 只有 `name`、没有 `resourceId`，in-use 图本来就是空的——等多久也等不到节点。
+- **轨迹页读 `span.name`，而 `hub/trace.go` 只发 `label`**：接真服务端时「步骤名」整列为空；stub 一直发 `name`
+  把这条掩盖了。`status` 也只把 `ok` 映射成 completed、其余一律 failed，`input-required` / `skipped`
+  被画成失败。
+- **stub 的 `GET /api/resources` 只按 `kind` 过滤**，不认 `q` / `limit` / `offset`，也不回
+  `total` / `counts` / `health`：目录分页与搜索在桌面套件里没有任何旅程，stub 与端点的差异无人发现。
+
+### 3. 改动
+
+- `web/src/views/TaskTraceView.vue`：`span.label || span.name`；`ok` → `completed`、`error` → `failed`，
+  其余状态原样交给样式表。`web/tests/views.spec.js` 补一条六行用例（label、旧 name、四种 status、空行）。
+- `desktop/e2e/stub/fixtures.mjs`：span 换成服务端形状（`id/taskId/resourceId/kind/label/startAt/endAt/durationMs/status`，
+  失败任务最后一步 `error`）；目录加一个未使用、未绑定的 skill `resource-3`，让 in-use 与全量有差。
+- `desktop/e2e/stub/routes.mjs`：`GET /api/resources` 支持 `q`（名字 / 显示名 / 能力，大小写不敏感）、
+  `kind`、`limit`、`offset`，回 `{resources,total,counts,health}`；`limit: 0` 仍是全量，
+  `counts` / `health` 与 kind 过滤无关。
+- `desktop/e2e/specs/org-channels.spec.js`
+  - `openTopology()`：remount → 切标签 → 等 `.topo-svg`，不再等先画出来的 stage 卡片
+  - 结构旅程：六列、in-use 三节点、列表与图同投影、一条 flow + 一条 bind、失败任务把 `error` 带到共享 hop
+  - 详情旅程：点列表行选中（WebKit 拒绝点 SVG `<g>`）→ 图里 `.topo-node.selected` 同名、六条 facts；
+    离开标签后 `.topo-stage` 真正卸载
+  - 范围 / 3D 旅程：`[data-group=scope]` 按组定位（"Catalogue" 同时是第一个标签的名字）、全量 > in-use、
+    3D 画布或回退说明二者皆可、切回 2D 节点数不变
+  - 新增目录搜索旅程：输入 `refund` → 请求带 `q=refund`、范围 `1–1 of 1`、只剩 Refund skill；
+    用退格清空（空字符串是无效的 send-keys 载荷，driver 的 clear 又不发 input）→ `1–4 of 4`
+- `desktop/e2e/specs/tasks.spec.js`：轨迹旅程断言两条 span label 与首行 `completed`
+  （WebKit 的 element-text 对这些行返回空，改读页面文本）。
+- `desktop/e2e/specs/abilities.spec.js`：候选行 2 → 3，并断言未绑定的第三行未勾选。
+- `desktop/e2e/driver/selectors.mjs`：注册 `topology` 文案命名空间。
+- `desktop/tests/e2e-stub-http.spec.js`：spans 形状、资源窗口 / 搜索 / counts / health、
+  整记录 PUT 掉字段后的稳定回答。
+
+### 4. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage` | 44 spec / **1182** 用例，四项 **100%**（15396 / 3037 / 622） |
+| `cd desktop && bun run test:coverage` | 25 spec / **499** 用例，四项 **100%**（3635 / 1341 / 261） |
+| `make e2e`（Linux + WebKitGTK + xvfb，真二进制） | **16 spec / 143 用例全绿**，exit 0（首跑 5 红） |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | 16 passed / 127 skipped（81 条探针） |
+
+文档：`AGENTS.md` 同步基线并新增「stub 要说服务端的字段」约定；`desktop/e2e/README.md`
+16 spec / 140 → 143 用例，`tasks` 与 `org-channels` 两行矩阵补上新覆盖。
+
+截图：`make e2e` 顺带重跑了 `screenshots/{en,zh}`（26 张有变化）——06 现在显示 span label，
+07 显示「目录 / 拓扑」标签、kind 计数与 `1–4 of 4` 分页条、health 汇总；M60 记的「07 仍是旧目录页」这条就此清掉。
+
+- 未提交。

@@ -98,6 +98,13 @@ describe.skipIf(info.skipped)('F4 · tasks and traces', () => {
       await waitForElement(wd, CSS, '.timeline', info.timeoutMs)
       expect((await wd.findAll(CSS, '.timeline .step')).length).toBeGreaterThan(1)
       expect((await wd.findAll(CSS, '.spans .span-row')).length).toBeGreaterThan(0)
+      // The span column reads the server's `label` (WebKit's element-text
+      // endpoint answers empty for these rows, so read the page text), and each
+      // dot carries the span's own outcome: task-1's two steps ended with `ok`.
+      await waitForText(wd, 'plan the run', info.timeoutMs)
+      await waitForText(wd, 'call create_issue', info.timeoutMs)
+      const dots = await wd.findAll(CSS, '.spans .span-row .state-dot')
+      expect(await wd.attribute(dots[0], 'data-state')).toBe('completed')
       await click(wd, CSS, '.btn.btn-sm.btn-danger')
       if (info.backend === 'stub') {
         await waitFor(async () => (await requests()).some((r) => r.path === '/api/tasks/task-1/cancel'), 'cancel request')

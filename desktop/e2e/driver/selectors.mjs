@@ -15,6 +15,7 @@ import { hubCopy } from '../../../web/src/lib/copy/hub-copy.js'
 import { opsCopy } from '../../../web/src/lib/copy/ops-copy.js'
 import { filesCopy } from '../../../web/src/lib/copy/files-copy.js'
 import { abilitiesCopy } from '../../../web/src/lib/copy/abilities-copy.js'
+import { topologyCopy } from '../../../web/src/lib/copy/topology-copy.js'
 import { errorsCopy } from '../../../web/src/lib/copy/errors-copy.js'
 import { enumsCopy } from '../../../web/src/lib/copy/enums-copy.js'
 
@@ -32,6 +33,7 @@ const COPIES = {
   ops: opsCopy,
   files: filesCopy,
   abilities: abilitiesCopy,
+  topology: topologyCopy,
 }
 
 /** Same shallow-merge + English fallback as web/src/lib/use-copy.js. */

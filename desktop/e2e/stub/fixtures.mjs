@@ -1,8 +1,22 @@
-// Deterministic agenthub-shaped data. Response shapes are aligned with the
-// mocks in web/tests/*.spec.js, so the real Vue views render against the stub
-// exactly as they do in the unit suite.
+// Deterministic agenthub-shaped data. Field names follow the server's JSON
+// (hub/trace.go for spans), so the real Vue views render against the stub the
+// same way they render against agenthub — a fixture that invents `name` on a
+// span would hide a console that only ever read `name`.
 export const ISO = '2026-11-11T09:00:00.000Z'
 export const LATER = '2026-11-11T09:05:00.000Z'
+
+/** One step of a run as agenthub returns it: label, resource, wall clock, status. */
+const makeSpan = (taskId, index, resourceId, kind, label, status) => ({
+  id: `${taskId}-span-${index}`,
+  taskId,
+  resourceId,
+  kind,
+  label,
+  startAt: index === 1 ? ISO : LATER,
+  endAt: LATER,
+  durationMs: index === 1 ? 40 : 12,
+  status,
+})
 
 /** A task in the shape the workbench renders; exported so a route can mint one. */
 export const makeTask = (id, state, extra = {}) => ({
@@ -16,7 +30,13 @@ export const makeTask = (id, state, extra = {}) => ({
     durationMs: 1200,
   },
   artifacts: [],
-  spans: [{ name: 'plan', status: 'completed', durationMs: 40 }, { name: 'invoke', status: 'running', durationMs: 12 }],
+  // The two steps run on catalogue resources, which is what the topology
+  // draws: agent -> mcp. A failed task ends on an error span, so its flow edge
+  // carries the failure instead of only its node.
+  spans: [
+    makeSpan(id, 1, 'resource-1', 'agent', 'plan the run', 'ok'),
+    makeSpan(id, 2, 'connector-1', 'mcp', 'call create_issue', state === 'failed' ? 'error' : 'ok'),
+  ],
   lastSeq: 3,
   ...extra,
 })
@@ -113,6 +133,12 @@ export function makeFixtures() {
         id: 'connector-1', name: 'Jira MCP', kind: 'mcp', display_name: 'Jira MCP', health: 'healthy',
         capabilities: ['create_issue'], transport: 'streamable-http', url: 'https://example.invalid/mcp',
         auth_schemes: ['oauth2'], tool_allowlist: ['create_issue'],
+      },
+      // Registered but never used or bound: the topology's "all assets" scope
+      // has one more node than "in use", which is what tells the two apart.
+      {
+        id: 'resource-3', name: 'legacy-skill', kind: 'skill', display_name: 'Legacy skill', health: 'degraded',
+        capabilities: ['archive'], triggers: ['archive'], steps: ['retire the record'],
       },
     ],
     computers: [

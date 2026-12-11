@@ -258,6 +258,45 @@ describe('TaskTraceView', () => {
     await flushPromises()
     expect(getTask).toHaveBeenCalledWith('t1')
   })
+  it('renders every span by the server’s label and its own outcome', async () => {
+    // agenthub sends `label` with ok / error / input-required / skipped; older
+    // builds sent `name`. A console that reads one of them shows an empty
+    // column or paints a skipped step as failed.
+    getTask.mockResolvedValue({
+      id: 't1',
+      resourceId: 'A',
+      status: { state: 'completed' },
+      artifacts: [],
+      spans: [
+        { id: 's1', taskId: 't1', resourceId: 'A', label: 'plan the run', durationMs: 40, status: 'ok' },
+        { id: 's2', taskId: 't1', label: 'call create_issue', durationMs: 12, status: 'error' },
+        { id: 's3', taskId: 't1', label: 'await approval', durationMs: 0, status: 'input-required' },
+        { id: 's4', taskId: 't1', label: 'skipped step', durationMs: 0, status: 'skipped' },
+        { id: 's5', taskId: 't1', name: 'old server step', durationMs: 3 },
+        { id: 's6', taskId: 't1' },
+      ],
+    })
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    const rows = wrapper.findAll('.span-row')
+    expect(rows.map((row) => row.find('.name').text())).toEqual([
+      'plan the run',
+      'call create_issue',
+      'await approval',
+      'skipped step',
+      'old server step',
+      '',
+    ])
+    expect(rows.map((row) => row.find('.state-dot').attributes('data-state'))).toEqual([
+      'completed',
+      'failed',
+      'input-required',
+      'skipped',
+      'failed',
+      'failed',
+    ])
+  })
   it('cancels a running task through the API', async () => {
     cancelTask.mockResolvedValue({})
     const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })

@@ -67,11 +67,14 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
       const text = await pageText(wd)
       expect(text).toContain('Jira MCP')
       expect(text).toContain('Refund skill')
-      // Both checkboxes start checked: the draft mirrors the stored bindings.
+      // The draft mirrors the stored bindings: the two bound candidates start
+      // checked, and the third — registered but never bound — is offered
+      // unchecked rather than hidden.
       const boxes = await wd.findAll(CSS, '.ability-row input')
-      expect(boxes.length).toBe(2)
+      expect(boxes.length).toBe(3)
       expect(await wd.selected(boxes[0])).toBe(true)
       expect(await wd.selected(boxes[1])).toBe(true)
+      expect(await wd.selected(boxes[2])).toBe(false)
       expect(text).not.toContain(t('abilities', 'packageEmpty'))
     })
   })
@@ -112,7 +115,8 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
       await waitForText(wd, t('abilities', 'saved'), info.timeoutMs)
       await waitFor(async () => (await packageCards()) === 0, 'empty package')
       expect(await pageText(wd)).toContain(t('abilities', 'packageEmpty'))
-      expect((await wd.findAll(CSS, '.ability-row input')).length).toBe(2)
+      // Every candidate stays listed after clearing; none of them is bound.
+      expect((await wd.findAll(CSS, '.ability-row input')).length).toBe(3)
       for (const box of await wd.findAll(CSS, '.ability-row input')) {
         expect(await wd.selected(box)).toBe(false)
       }

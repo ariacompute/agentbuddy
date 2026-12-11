@@ -118,8 +118,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1181** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（15386 条语句、3027 个分支、620 个函数、15386 行）；
+  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1182** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（15396 条语句、3037 个分支、622 个函数、15396 行）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -171,7 +171,7 @@ desktop/
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
   `e2e/**/*.mjs`，四项 **100%** 并带 `thresholds`（跌破即失败；25 spec / **499** 用例、
-  **3585** 语句、**1317** 分支、**258** 函数），`bun run test:coverage` 验，
+  **3635** 语句、**1341** 分支、**261** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -213,6 +213,12 @@ desktop/
   81 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
   `web/src/lib/errors.js` 的 `CODE_KEYS` 里（`desktop/tests/e2e-contract.spec.js` 静态校验），
   否则界面会掉到机器拼写，而旅程断言「本地化文案」其实断的是拼写。
+- **stub 要说服务端的字段**：span 只发 `label` / `resourceId` / `startAt` / `durationMs` / `status`
+  （`hub/trace.go`，没有 `name`），轨迹视图按 `label || name` 渲染、把 `ok` / `error` 映射成
+  `completed` / `failed`、其余原样交给样式表；`GET /api/resources` 也要按端点语义支持
+  `q` / `kind` / `limit` / `offset` 并回 `{resources,total,counts,health}`（`limit: 0` = 全量，
+  `counts` / `health` 与 kind 过滤无关）。fixtures 与端点的偏差会让旅程在假数据上通过，
+  而真实服务端一接就空白——traces 的 `name` 就是这样空过一轮的。
 - **测试不得留下全局状态**：任何 spec / 用例结束时必须复原它改过的东西——文件与目录、语言与主题、
   配置与环境变量、stub fixtures、WebView 路由与滚动位置、真实服务端写入的行。stub 用
   `POST /__e2e/reset` / `afterEach` 清理，live 用唯一 id 并在 `afterAll` 删除，失败路径也要清。
