@@ -192,7 +192,7 @@ export const EMPTY_SHAPES = {
   '/api/router/triggers': { triggers: [] },
   '/api/router/tickets': { tickets: [] },
   '/api/router/policies': { policies: [] },
-  '/api/knowledge': [],
+  '/api/knowledge': { chunks: [], total: 0, limit: 0, offset: 0 },
   '/api/files': { files: [], maxBytes: 32 * 1024 * 1024, backend: 'local' },
   '/api/sandboxes': { leases: [], default: {} },
   '/api/sandbox-providers': { groups: [], default: '' },

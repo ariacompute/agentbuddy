@@ -87,7 +87,7 @@ export const ROUTE_PROBES = [
   { method: 'POST', path: '/api/router/passes', body: {}, expect: { status: 200, keys: ['kicked'] } },
 
   // ---- Knowledge / resources ---------------------------------------------
-  { method: 'GET', path: '/api/knowledge', expect: { status: 200, array: true } },
+  { method: 'GET', path: '/api/knowledge', expect: { status: 200, keys: ['chunks', 'total', 'limit', 'offset'] } },
   { method: 'GET', path: '/api/resources', expect: { status: 200, keys: ['resources'] } },
   { method: 'POST', path: '/api/resources', body: { id: 'probe-resource', name: 'probe', kind: 'skill' }, expect: { status: 200, keys: ['id'] } },
   { method: 'POST', path: '/api/resources/batch', body: { ids: ['resource-1', 'resource-missing'] }, expect: { status: 200, keys: ['resources', 'missing'] } },

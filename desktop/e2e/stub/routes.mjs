@@ -314,7 +314,19 @@ add('POST', /^\/api\/router\/passes$/, (s) => {
 
 add('GET', /^\/api\/knowledge$/, (s, ctx) => {
   const agentId = ctx.query.get('agentId')
-  return json(agentId ? s.fixtures.knowledge.filter((k) => k.agentId === agentId) : s.fixtures.knowledge)
+  const limit = Number(ctx.query.get('limit') || 0)
+  const offset = Math.max(0, Number(ctx.query.get('offset') || 0))
+  // agenthub windows the newest-first corpus in SQL and answers the page with
+  // the total of the whole filtered set, so the stub sends the same envelope:
+  // a screen that reads `chunks` is exercised against the shape the server
+  // sends. `limit: 0` is the server's whole-list window, not an empty page.
+  const rows = s.fixtures.knowledge
+    .filter((k) => !agentId || k.agentId === agentId)
+    // Newest first, id as the tiebreak — the order agenthub's `ORDER BY
+    // created_at DESC, id DESC` gives a corpus written in one transaction.
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+  const page = limit > 0 ? rows.slice(offset, offset + limit) : rows.slice(offset)
+  return json({ chunks: page, total: rows.length, limit, offset })
 })
 add('GET', /^\/api\/resources$/, (s, ctx) => {
   const kind = ctx.query.get('kind')

@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { handle, startStub } from '../e2e/stub/server.mjs'
 import { parseCookies, parseMultipart, route, routeKeys } from '../e2e/stub/routes.mjs'
+import { ISO } from '../e2e/stub/fixtures.mjs'
 
 let stub
 
@@ -410,9 +411,42 @@ describe('router', () => {
 })
 
 describe('knowledge and resources', () => {
-  it('lists knowledge, filtered by agent', async () => {
-    expect((await call('GET', '/api/knowledge')).json).toHaveLength(2)
-    expect((await call('GET', '/api/knowledge?agentId=agent-2')).json).toHaveLength(1)
+  it('lists knowledge newest first, in the paged envelope the server sends', async () => {
+    // The server windows the corpus in SQL and answers { chunks, total, limit,
+    // offset }; `limit 0` is the whole list, and the order is newest first.
+    const all = await call('GET', '/api/knowledge')
+    expect(all.json.chunks.map((k) => k.id)).toEqual(['knowledge-2', 'knowledge-1'])
+    expect(all.json.total).toBe(2)
+    expect(all.json.limit).toBe(0)
+    expect(all.json.offset).toBe(0)
+
+    const filtered = await call('GET', '/api/knowledge?agentId=agent-1')
+    expect(filtered.json.chunks.map((k) => k.id)).toEqual(['knowledge-1'])
+    expect(filtered.json.total).toBe(1)
+
+    // A bounded window echoes what it was given and keeps the corpus total; an
+    // offset past the end is an empty page with that same total.
+    const page = await call('GET', '/api/knowledge?limit=1&offset=1')
+    expect(page.json.chunks.map((k) => k.id)).toEqual(['knowledge-1'])
+    expect(page.json.total).toBe(2)
+    expect(page.json.limit).toBe(1)
+    expect(page.json.offset).toBe(1)
+
+    const beyond = await call('GET', '/api/knowledge?limit=1&offset=9')
+    expect(beyond.json.chunks).toEqual([])
+    expect(beyond.json.total).toBe(2)
+  })
+
+  it('breaks a created_at tie by id, like the server', async () => {
+    // Two chunks written in one transaction share a timestamp; agenthub ranks
+    // them by id DESC, which is what keeps a page boundary deterministic.
+    stub.state.fixtures.knowledge.push(
+      { id: 'knowledge-0', agentId: 'agent-1', chunkText: 'tie', sourceRef: 'tie.md', createdAt: ISO },
+      { id: 'knowledge-9', agentId: 'agent-1', chunkText: 'tie', sourceRef: 'tie.md', createdAt: ISO },
+    )
+    const res = await call('GET', '/api/knowledge?agentId=agent-1')
+    expect(res.json.chunks.map((k) => k.id)).toEqual(['knowledge-9', 'knowledge-1', 'knowledge-0'])
+    expect(res.json.total).toBe(3)
   })
 
   it('windows and searches the catalogue the way the server does', async () => {
