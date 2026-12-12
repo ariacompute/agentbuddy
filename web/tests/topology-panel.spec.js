@@ -398,13 +398,16 @@ describe('TopologyPanel', () => {
     expect(listTasks.mock.calls.length).toBe(tasksBefore + 1)
     expect(close).not.toHaveBeenCalled()
 
-    // The interval re-runs the same load; the running task keeps its stream.
+    // The interval re-runs the same load; the running task keeps its stream and
+    // its trace is not re-read on every tick — its stream pushes new spans.
+    const spansBeforeTick = getTaskSpans.mock.calls.length
     listTasks.mockResolvedValue({
       tasks: [{ ...TASKS[0], status: { state: 'working', timestamp: '2026-01-02T00:00:09Z' } }],
     })
     intervals[0]()
     await flushPromises()
     expect(close).not.toHaveBeenCalled()
+    expect(getTaskSpans.mock.calls.length).toBe(spansBeforeTick)
 
     // Once the task finishes the stream is closed and the finished task's spans
     // are no longer re-fetched.
@@ -435,7 +438,52 @@ describe('TopologyPanel', () => {
     expect(wrapper.findAll('.topo-edge.skipped')).toHaveLength(1)
     expect(wrapper.findAll('.topo-edge.input-required')).toHaveLength(1)
     expect(wrapper.findAll('.topo-legend .legend-item')).toHaveLength(5)
+    // The legend draws the same line the graph draws: a real <line> per swatch,
+    // not a border that can only be solid/dashed/dotted.
+    const swatches = wrapper.findAll('.topo-swatch line')
+    expect(swatches).toHaveLength(5)
+    expect(wrapper.findAll('.topo-swatch.skipped')).toHaveLength(1)
+    expect(wrapper.findAll('.topo-swatch.waiting')).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('sizes the hit disc for the scale the SVG is painted at', async () => {
+    const { wrapper } = await mountPanel()
+    const svg = wrapper.find('.topo-svg')
+    // A stage narrower than the 1200-unit viewBox: 600 CSS px, so the drawing
+    // paints at half scale and a 22-unit radius would be 11 CSS px.
+    svg.element.getBoundingClientRect = () => ({ width: 600, height: 400 })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    // 22 / 0.5 = 44 user units → 22 CSS px of radius, i.e. the 44px target.
+    expect(Number(wrapper.find('.topo-hit').attributes('r'))).toBe(44)
+
+    // Before layout (a zero-height box) the scale is unknown and the disc keeps
+    // its previous user-unit floor instead of dividing by zero.
+    svg.element.getBoundingClientRect = () => ({ width: 600, height: 0 })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(Number(wrapper.find('.topo-hit').attributes('r'))).toBe(30)
+    wrapper.unmount()
+  })
+
+  it('re-measures only where there is an SVG to measure', async () => {
+    const gate = gateThree()
+    captureFrames()
+    const { wrapper } = await mountPanel()
+    await wrapper.findAll('[data-group="mode"] button')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.topo-svg').exists()).toBe(false)
+    // A resize in 3D lands with no SVG to measure; it must not throw or keep a
+    // stale scale for the flat view that comes back.
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    await wrapper.findAll('[data-group="mode"] button')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.topo-hit').exists()).toBe(true)
+    wrapper.unmount()
+    await gate.release()
+    await flushPromises()
   })
 
   it('ignores a poll that arrives while the previous one is still running', async () => {
@@ -458,17 +506,22 @@ describe('TopologyPanel', () => {
 
   it('reads the whole catalogue on its own slower cadence', async () => {
     const { wrapper } = await mountPanel()
+    const spansAtMount = getTaskSpans.mock.calls.length
     expect(listResources).toHaveBeenCalledTimes(1)
     for (let tick = 1; tick < 12; tick += 1) {
       intervals[0]()
       await flushPromises()
     }
-    // Eleven 5s ticks only touch tasks and spans; the catalogue is not re-read.
+    // Eleven 5s ticks only touch tasks; neither the catalogue nor the traces
+    // are re-read (the traces arrive on each running task's stream).
     expect(listResources).toHaveBeenCalledTimes(1)
+    expect(getTaskSpans.mock.calls.length).toBe(spansAtMount)
     intervals[0]()
     await flushPromises()
-    // The twelfth tick is the one-minute catalogue refresh.
+    // The twelfth tick is the one-minute catalogue refresh, and the one-minute
+    // re-read that covers a task whose span stream died.
     expect(listResources).toHaveBeenCalledTimes(2)
+    expect(getTaskSpans.mock.calls.length).toBe(spansAtMount + 1)
     wrapper.unmount()
   })
 

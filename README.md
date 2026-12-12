@@ -65,7 +65,8 @@ interconnection platform.
 - The Organisation screen has two tabs: the paged catalogue and a **topology** of
   the assets tasks actually touch — hand-written SVG in 2D and three.js / WebGL
   in 3D (the 3D chunk loads on demand), with task flow, agent bindings, a 5s
-  poll and live task events on top.
+  poll for tasks and their traces, a once-a-minute catalogue refresh, and live
+  task events on top.
 - Automatic updates: GitHub and Gitee are probed in parallel and the fastest
   reachable mirror wins, with failover to the other. Checks run on startup and
   daily; the signed installer is matched to the local OS/CPU and a one-click

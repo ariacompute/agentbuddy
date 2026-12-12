@@ -28,6 +28,20 @@ async function openSettings() {
     return false
   }, 'settings view', info.timeoutMs, 250)
   await waitForElement(wd, CSS, '[data-testid="upgrade-card"]', info.timeoutMs)
+  // The view reads the shell config after mounting. A click that lands before
+  // that answer is overwritten by the arriving defaults — the random red this
+  // journey used to show — so wait until the controls echo the shell's answer.
+  const cfg = await proxy.config()
+  const shellNotify = cfg.body.notifyEnabled ?? true
+  const shellQuiet = cfg.body.notifyQuietMinutes ?? 0
+  await waitFor(async () => {
+    const state = await wd.execute(`
+      const box = document.querySelector('section[data-settings="notify"] input[type="checkbox"]');
+      const quiet = document.querySelector('section[data-settings="notify"] input[type="number"]');
+      return box && quiet ? { notify: box.checked, quiet: Number(quiet.value) } : null;
+    `)
+    return state !== null && state.notify === shellNotify && state.quiet === shellQuiet
+  }, 'settings to echo the shell config', info.timeoutMs, 250)
 }
 
 async function restoreDefaults() {
@@ -91,11 +105,11 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
     await step(wd, 'shell-config-sync', async () => {
       await openSettings()
       await selectLanguage(wd, 'fr', info.timeoutMs)
-      const afterLang = await proxy.config()
-      expect(afterLang.body.lang).toBe('fr')
+      // The write is fire-and-forget from the view: poll the shell's copy
+      // instead of reading it the instant the DOM switched language.
+      await waitFor(async () => (await proxy.config()).body.lang === 'fr', 'shell config language', info.timeoutMs)
       const themed = await toggleTheme(wd, info.timeoutMs)
-      const afterTheme = await proxy.config()
-      expect(afterTheme.body.theme).toBe(themed.theme)
+      await waitFor(async () => (await proxy.config()).body.theme === themed.theme, 'shell config theme', info.timeoutMs)
     })
   })
 
@@ -135,7 +149,18 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       const section = `//section[@data-settings='notify']`
       const toggle = await waitForElement(wd, XPATH, `${section}//label[contains(@class,'switch')]//input[@type='checkbox']`)
       await wd.click(toggle)
+      // The click lands in the DOM before v-model's change handler runs; the
+      // next field's save would then snapshot the old notify value. Poll the
+      // checkbox's own state first.
+      await waitFor(async () => (await wd.execute(`
+        const el = document.querySelector('section[data-settings="notify"] input[type="checkbox"]');
+        return el ? el.checked === false : false;
+      `)), 'notify switch off', info.timeoutMs)
       await type(wd, XPATH, `${section}//input[@type='number']`, '30', { clear: true })
+      await waitFor(async () => (await wd.execute(`
+        const el = document.querySelector('section[data-settings="notify"] input[type="number"]');
+        return el ? Number(el.value) === 30 : false;
+      `)), 'quiet minutes to read 30', info.timeoutMs)
       await wd.execute(`const el = document.querySelector('section[data-settings="notify"] input[type="number"]'); el.dispatchEvent(new Event('change', { bubbles: true }));`)
       await waitFor(async () => {
         const cfg = await proxy.config()

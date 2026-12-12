@@ -119,9 +119,9 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1192** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（15435 条语句、3051 个分支、623 个函数、15435 行；
-  并行跑时 V8 的分支总数会在 3051–3053 间浮动，语句/函数/行固定，基线取 `--no-file-parallelism`
+  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1198** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（15560 条语句、3082 个分支、629 个函数、15560 行；
+  并行跑时 V8 的分支总数会在 3082–3083 间浮动，语句/函数/行固定，基线取 `--no-file-parallelism`
   那次）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
@@ -173,8 +173,8 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **500** 用例、
-  **3648** 语句、**1343** 分支、**262** 函数），`bun run test:coverage` 验，
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **503** 用例、
+  **3682** 语句、**1362** 分支、**263** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的

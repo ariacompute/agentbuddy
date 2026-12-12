@@ -207,8 +207,17 @@ export function subscribeRouterEvents(since, handlers = {}) {
 
 // ---- Knowledge (F14, mock RAG) ------------------------------------------
 
-export const listKnowledge = (agentId) =>
-  get(`/api/knowledge${agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''}`)
+// `limit` / `offset` are the server's page window (0..200, `limit: 0` means the
+// whole corpus). agenthub windows the corpus in SQL and reports `total` for the
+// whole filtered set, so a screen reads one page instead of the entire corpus.
+// A server that predates the envelope answers a bare array; callers accept both.
+export const listKnowledge = (agentId, options) => {
+  const params = []
+  if (agentId) params.push(`agentId=${encodeURIComponent(agentId)}`)
+  if (options?.limit !== undefined) params.push(`limit=${encodeURIComponent(options.limit)}`)
+  if (options?.offset) params.push(`offset=${encodeURIComponent(options.offset)}`)
+  return get(`/api/knowledge${params.length ? `?${params.join('&')}` : ''}`)
+}
 
 /**
  * Streams thread events, replaying on a dropped connection.

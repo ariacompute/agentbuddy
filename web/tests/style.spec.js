@@ -134,8 +134,10 @@ describe('touch-target floor', () => {
   it('styles every edge status and its legend swatch', () => {
     expect(declarations(css, '.topo-edge.skipped')).toMatch(/stroke-dasharray:\s*1 5/)
     expect(declarations(css, '.topo-edge.input-required')).toMatch(/stroke-dasharray:\s*4 3/)
-    expect(declarations(css, '.topo-swatch.skipped')).toMatch(/border-block-start-style:\s*dashed/)
-    expect(declarations(css, '.topo-swatch.waiting')).toMatch(/border-block-start-style:\s*dashed/)
+    // The legend copies the edge's dash pattern instead of a border style:
+    // dashes and dots at the same ratios the graph uses.
+    expect(declarations(css, '.topo-swatch.skipped line')).toMatch(/stroke-dasharray:\s*1 5/)
+    expect(declarations(css, '.topo-swatch.waiting line')).toMatch(/stroke-dasharray:\s*4 3/)
   })
 
   it('does not shrink the topbar language switcher below touch-min', () => {

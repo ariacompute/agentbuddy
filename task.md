@@ -2728,7 +2728,7 @@ ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
 所以本轮既不降阈值，也不为数字把 GUI 调用改写成假实现——真要往上推，得先把这些模块拆成
 可注入的纯逻辑（另立一轮）。
 
-- 未提交。
+- 已提交：`cd07804 test(coverage): cover the spans stub route and put the gate back at 100%`。
 
 
 ## M62 — 桌面 E2E 加深：拓扑标签、跨仓库 span 契约、目录搜索（2026-12-11）
@@ -2788,7 +2788,7 @@ ERROR: Coverage for statements (99.91%) does not meet global threshold (100%)
 截图：`make e2e` 顺带重跑了 `screenshots/{en,zh}`（26 张有变化）——06 现在显示 span label，
 07 显示「目录 / 拓扑」标签、kind 计数与 `1–4 of 4` 分页条、health 汇总；M60 记的「07 仍是旧目录页」这条就此清掉。
 
-- 未提交。
+- 已提交：`57c7338 test(e2e): pin the server's span shape and deepen the topology journey`。
 
 
 ## M63 — v5 评估：拓扑三项缺陷、E2E 等待、文档基线、Windows 清场（2026-12-11）
@@ -2839,7 +2839,7 @@ P3-5（重跑截图）不在本轮范围。
 3037 / 1341 校正为 3038 / 1342，M60 的 `topology-copy` 键数 30 → 29；
 `releasenotes*.md` 补 v1.9.0 拓扑条目并刷新计数。
 
-- 未提交。
+- 已提交：`28c380b fix(org): make catalogue search and topology match the real server`（截图更新在 `dc8d619 docs(screenshots)`）。
 
 ## M64 — 修 CI `cargo test`（windows-latest）0xc0000139（bug fix，2026-12-11）
 
@@ -2895,7 +2895,7 @@ Windows 杀掉，进程还没跑到 harness（tauri-apps/tauri#13419，源自 PR
 文档：`AGENTS.md` 的「测试」两处措辞改为「Windows 真跑 + 起得来的原因」；
 `ci.yml` 的 Windows 步骤加注释。
 
-- 未提交。
+- 已提交：`3b7c25e fix(ci): give the Windows test exe the manifest it needs to start`。
 
 ## M65 — 修 CI `cargo test`（windows-latest）的定时断言（bug fix，2026-12-11）
 
@@ -2938,5 +2938,67 @@ enroll 失败不该把循环停掉。
 | 逻辑 | Linux 上拒绝连接仍在毫秒级落地，轮询第一轮即退出，用例时长与改动前相同 |
 
 文档：`AGENTS.md` 的 Rust 测试段补「异步用例等效果，不等固定时长」。
+
+- 已提交：`2808e33 fix(ci): wait for the executor failure instead of sleeping on it`。
+
+## M66 — knowledge 桩改分页信封，跟上 agenthub 的破坏性变更（桩修复，2026-12-12）
+
+### 1. 要求
+
+agenthub 在本轮把 `GET /api/knowledge` 从裸数组改成 `{chunks,total,limit,offset}`（服务端在 SQL 里
+分页，`total` 是过滤后全量，排序 `created_at DESC, id DESC`，`limit 0` = 整表）。桌面 stub 必须回
+同一种形状，否则控制台在桩上练的分页/总数逻辑和真实服务端不是一回事。
+
+### 2. 修复
+
+`desktop/e2e/stub/routes.mjs`：knowledge 列表回 `{chunks,total,limit,offset}`，按
+`createdAt DESC, id DESC` 排序，`limit 0` 回整表、offset 越界回空页；`fixtures.mjs` 的
+`EMPTY_SHAPES` 同步；契约探针断言四个键；`tests/e2e-stub-http.spec.js` 补「最新优先」与「同秒按
+id 破平」两条用例。`web/src/views/KnowledgeView.vue` 早已是 `Array.isArray(data) ? data :
+data?.chunks || []`，两种形状都吃。
+
+### 3. 校验
+
+`cd desktop && bun run test`：26 spec / **501** 用例全绿；`E2E_CONTRACT_ONLY=1` 契约模式 16 passed /
+127 skipped。
+
+- 已提交：`da9c349 test(e2e): page the knowledge stub like agenthub's envelope`。
+
+## M67 — 完整度评估 v7「4. 本轮发现」P3-1…P3-6 收口（功能补全 + 文档校准，2026-12-12）
+
+### 1. 要求
+
+按 v7 评估 §4 的六条发现修复：桩的非法窗口校验（P3-1）、控制台用上服务端分页（P3-2）、文档基线
+（P3-3）、README 轮询措辞（P3-4）、里程碑与发布说明（P3-5），以及 v6 遗留九项（P3-6）。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P3-1 | `desktop/e2e/stub/routes.mjs` 新增 `pageWindow()`，与 agenthub `internal/handlers/api.go:174` 同形：非整数 / 负数 / `limit > 200` → `400 {code:'bad_request'}`；`/api/knowledge` 与 `/api/resources` 共用。用例覆盖 6 种非法窗口、上限 200 与显式 0 两种合法窗口。 |
+| P3-2 | `web/src/lib/api.js` 的 `listKnowledge(agentId, {limit, offset})`；`KnowledgeView.vue` 改用服务端窗口，读信封里的 `total`，加每页 10/25/50 与「1–10 / 共 N」翻页条，换 agent 或页大小回第一页。裸数组的旧服务端仍按整份当一页处理。 |
+| P3-3 | `AGENTS.md` 与 `releasenotes.md` / `releasenotes_cn.md` 的基线改成实测：web 44 spec / **1198** 用例、15560 / 3082 / 629；desktop 26 spec / **503** 用例、3682 / 1362 / 263。分支数并行跑时会浮动，基线仍取 `--no-file-parallelism`。 |
+| P3-4 | `README.md` / `README_cn.md` 的拓扑描述改成「任务与 spans 每 5s、整份目录约每分钟」。 |
+| P3-5 | 本条 M67 与 M66，加 §3 的 knowledge 分页与拓扑条目进 `releasenotes.md` / `releasenotes_cn.md`。 |
+| v6 P2-1 | `cdec6c8` 已把 `.topo-hit` 画成节点的指针目标（dot/halo `pointer-events: none`）；jsdom 用例覆盖命中圈几何，E2E 复核受上面的 WebDriver 阻塞影响，未在本机重跑。 |
+| v6 P2-2 | `settings-i18n-theme.spec.js`：`openSettings()` 等控件回显 shell 配置后才操作；通知开关点完先轮询 `checked === false` 再填静默分钟；语言/主题写配置改成轮询 `proxy.config()`，不再读即时快照。 |
+| v6 P3-1 | **本机无法重拍**：WSL 上应用能起来，但 WebKitWebDriver 的 New Session 等满 120s 也不返回（xvfb 与 WSLg、加不加 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` 都一样），`e2e/artifacts/events.jsonl` 停在 `setup-failed`。截图脚本本身已经按 `/api/tasks` 的真实 id 取图，需在 Linux 权威环境跑 `make e2e`（或 `node e2e/shoot.mjs`）重拍 05/06/07；本轮未改这三张图。 |
+| v6 P3-2 | stub 的 `q` 逐字段匹配（id / name / description / endpoint / tags），不再把字段拼起来，「planner breaks」这类跨字段短语不再误命中。 |
+| v6 P3-3 | `.topo-hit` 半径按 SVG 实际绘制比例换算（`22 / viewScale`，下限 30 用户单位），窄窗口/缩放下仍是 44 CSS px；`onResize` 与每次重绘后重新测量。 |
+| v6 P3-4 | traces 不再每 5s 每任务扇出：已缓存的轨迹直接复用（运行中的任务由事件流推送），只有约每分钟一次兜底重读。 |
+| v6 P3-5 | 图例改用 `<line>` + 与边相同的 `stroke-dasharray`（5 5 / 2 6 / 1 5 / 4 3），不再用 border 的 solid/dashed/dotted 近似。 |
+| v6 P3-6 | `e2e-spec-hygiene.spec.js` 的扫描覆盖三种写法（内联、跨行、变量绑定、`.then`），并当场抓出 `abilities.spec.js` 的 `wd.text(chip)` 真隐患，改成 `waitForSelectorText`。 |
+| v6 P3-7 | `task.md` M61–M65 的「未提交」改成实际入库的 commit。 |
+
+### 3. 校验
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage -- --no-file-parallelism` | 44 spec / **1198** 用例；四项 **100%**（15560 / 3082 / 629 / 15560），exit 0（Node 22 跑，Node 20 会被 jsdom→undici 的 zstd 缺符号打断） |
+| `cd desktop && bun run test:coverage` | 26 spec / **503** 用例；四项 **100%**（3682 / 1362 / 263 / 3682），exit 0 |
+| `cd web && bun run build` | 通过；主包 707.74 kB（gzip 267.44，知识库翻页带来的增量）、three 分块 753.47 kB、CSS 41.97 kB |
+| `E2E_CONTRACT_ONLY=1 vitest run --config e2e/vitest.config.js` | **16 passed / 127 skipped**（stub 契约 + 跨仓库契约全绿） |
+| 桌面 E2E（真 WebView） | 本机跑不了：WebKitWebDriver 的 New Session 120s 超时（应用进程起得来，见上表 v6 P3-1），所以 v6 P2-1 的 E2E 复核与截图重拍都留待 Linux 权威环境 |
+| `cargo test` | 289 passed / 2 failed；失败两条是 `unreachable` vs `timeout` 的环境差异（本机 WSL 把不可达目标路由成超时），Rust 侧本轮零改动 |
 
 - 未提交。

@@ -30,7 +30,12 @@ const loading = ref(true)
 const fallback = ref(false)
 
 const canvasRef = ref(null)
+const svgRef = ref(null)
 const scene = shallowRef(null)
+// SVG user unit → CSS px. The drawing is width:100% with a height cap and it
+// also follows the browser's zoom, so the pointer target is sized against the
+// scale actually on screen rather than against a scale we hope for.
+const viewScale = ref(1)
 
 const graph = computed(() =>
   buildTopology({
@@ -56,9 +61,11 @@ const drawnNodes = computed(() =>
       y: position.y,
       r,
       // The painted dot is only 24–37 user units across. This transparent
-      // circle keeps the pointer target at ≥60 units (~47 CSS px at the usual
-      // scale), above the repo's 44px floor, without changing the drawing.
-      hitR: Math.max(r + 12, 30),
+      // circle keeps the pointer target above the 44 CSS px floor: the old
+      // fixed 30 user units shrank to 36.3px once the stage (or the browser
+      // zoom) scaled the SVG down, so the radius is converted against the
+      // scale on screen and never drops below the previous user-unit floor.
+      hitR: Math.max(r + 12, 30, 22 / viewScale.value),
       label: node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name,
     }
   }),
@@ -91,6 +98,7 @@ let spanFlight = false
 let pollTimer = null
 let disposed = false
 let catalogueTick = 0
+let spanTick = 0
 
 async function loadResources() {
   try {
@@ -111,10 +119,17 @@ async function loadSpans() {
     const next = { ...spansByTask.value }
     const keep = new Set(wanted.map((task) => task.id))
     for (const id of Object.keys(next)) if (!keep.has(id)) delete next[id]
+    // A task's trace is read once, not once per tick: a finished task's spans
+    // never change (they leave with the window), and a running one pushes new
+    // spans on its own stream — see syncStreams. The minute-cadence refresh is
+    // the safety net for a stream that died, not a per-tick fan-out of one
+    // request per task per 5s.
+    const refreshActive = spanTick % CATALOGUE_EVERY === 0
+    spanTick += 1
     await Promise.all(
       wanted.map(async (task) => {
         const active = ACTIVE_STATES.includes(task?.status?.state)
-        if (next[task.id] && !active) return
+        if (next[task.id] && !(active && refreshActive)) return
         try {
           const data = await getTaskSpans(task.id)
           next[task.id] = Array.isArray(data?.spans) ? data.spans : []
@@ -263,6 +278,24 @@ function resetScene() {
 
 function onResize() {
   scene.value?.resize()
+  measureViewScale()
+}
+
+// The <svg> is width:100% with a 600px height cap, and browser zoom changes the
+// CSS pixel it lays out in, so the same user-unit radius is a different number
+// of CSS pixels on every stage. Measure the scale that is actually painted:
+// over the viewBox in both axes, because the height cap can become the limit.
+function measureViewScale() {
+  const svg = svgRef.value
+  if (!svg) {
+    // The 3D view has no SVG; the value is only read by the 2D drawing.
+    viewScale.value = 1
+    return
+  }
+  const rect = svg.getBoundingClientRect()
+  viewScale.value = rect.width > 0 && rect.height > 0
+    ? Math.min(rect.width / layout.value.width, rect.height / layout.value.height)
+    : 1
 }
 
 let drag = null
@@ -321,6 +354,10 @@ watch(graph, (next) => {
   scene.value?.update(next.nodes, next.edges)
 })
 
+// A new drawing (scope, window size, refreshed catalogue) means a new viewBox
+// and possibly a new scale: re-measure once the SVG has painted.
+watch(layout, () => nextTick(measureViewScale))
+
 watch(windowSize, () => {
   loadSpans()
 })
@@ -335,6 +372,9 @@ onMounted(async () => {
     load()
   }, POLL_MS)
   await load()
+  // The watch on `layout` covers later drawings; the first one lands here.
+  await nextTick()
+  measureViewScale()
 })
 
 onBeforeUnmount(() => {
@@ -429,6 +469,7 @@ onBeforeUnmount(() => {
 
       <svg
         v-else-if="mode === '2d'"
+        ref="svgRef"
         class="topo-svg"
         :viewBox="`0 0 ${layout.width} ${layout.height}`"
         role="img"
@@ -501,11 +542,26 @@ onBeforeUnmount(() => {
       <p v-if="fallback" class="topo-note">{{ t('fallback2d') }}</p>
 
       <div class="row row-wrap topo-legend">
-        <span class="legend-item"><span class="topo-swatch flow"></span>{{ t('legendFlow') }}</span>
-        <span class="legend-item"><span class="topo-swatch bind"></span>{{ t('legendBind') }}</span>
-        <span class="legend-item"><span class="topo-swatch failed"></span>{{ t('legendFailed') }}</span>
-        <span class="legend-item"><span class="topo-swatch skipped"></span>{{ enumLabel('spanStatus', 'skipped') }}</span>
-        <span class="legend-item"><span class="topo-swatch waiting"></span>{{ enumLabel('spanStatus', 'input-required') }}</span>
+        <span class="legend-item">
+          <svg class="topo-swatch flow" viewBox="0 0 34 4" aria-hidden="true"><line x1="0" y1="2" x2="34" y2="2" /></svg>
+          {{ t('legendFlow') }}
+        </span>
+        <span class="legend-item">
+          <svg class="topo-swatch bind" viewBox="0 0 34 4" aria-hidden="true"><line x1="0" y1="2" x2="34" y2="2" /></svg>
+          {{ t('legendBind') }}
+        </span>
+        <span class="legend-item">
+          <svg class="topo-swatch failed" viewBox="0 0 34 4" aria-hidden="true"><line x1="0" y1="2" x2="34" y2="2" /></svg>
+          {{ t('legendFailed') }}
+        </span>
+        <span class="legend-item">
+          <svg class="topo-swatch skipped" viewBox="0 0 34 4" aria-hidden="true"><line x1="0" y1="2" x2="34" y2="2" /></svg>
+          {{ enumLabel('spanStatus', 'skipped') }}
+        </span>
+        <span class="legend-item">
+          <svg class="topo-swatch waiting" viewBox="0 0 34 4" aria-hidden="true"><line x1="0" y1="2" x2="34" y2="2" /></svg>
+          {{ enumLabel('spanStatus', 'input-required') }}
+        </span>
       </div>
     </section>
 

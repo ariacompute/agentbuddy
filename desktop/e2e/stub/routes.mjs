@@ -60,6 +60,26 @@ function find(list, id) {
   return list.find((item) => item.id === id || item.ID === id)
 }
 
+// agenthub parses a list window with `pageWindow()`: limit and offset must be
+// non-negative integers and limit is capped at maxResourcePage (200). Anything
+// else is a 400 `bad_request` — not a clamped window — so the stub refuses the
+// same windows instead of answering 200 with `"limit": null`.
+const MAX_PAGE_SIZE = 200
+
+function pageWindow(query) {
+  const window = {}
+  for (const key of ['limit', 'offset']) {
+    const raw = String(query.get(key) ?? '').trim()
+    // Go's strconv.Atoi accepts an optional sign and digits only; Number()
+    // would also take '1.5', '0x10' and 'abc' as inputs it must reject.
+    const value = raw === '' ? 0 : /^[+-]?\d+$/.test(raw) ? Number(raw) : NaN
+    if (!Number.isInteger(value) || value < 0) return null
+    if (key === 'limit' && value > MAX_PAGE_SIZE) return null
+    window[key] = value
+  }
+  return window
+}
+
 function remove(list, id) {
   // Approval rows are keyed by taskId (the URL carries the task id), while the
   // other fixtures use id / ID. Without taskId an approve answered 200 but the
@@ -313,9 +333,10 @@ add('POST', /^\/api\/router\/passes$/, (s) => {
 // ---- Knowledge / resources ----------------------------------------------
 
 add('GET', /^\/api\/knowledge$/, (s, ctx) => {
+  const window = pageWindow(ctx.query)
+  if (!window) return code('bad_request', 400)
   const agentId = ctx.query.get('agentId')
-  const limit = Number(ctx.query.get('limit') || 0)
-  const offset = Math.max(0, Number(ctx.query.get('offset') || 0))
+  const { limit, offset } = window
   // agenthub windows the newest-first corpus in SQL and answers the page with
   // the total of the whole filtered set, so the stub sends the same envelope:
   // a screen that reads `chunks` is exercised against the shape the server
@@ -329,18 +350,21 @@ add('GET', /^\/api\/knowledge$/, (s, ctx) => {
   return json({ chunks: page, total: rows.length, limit, offset })
 })
 add('GET', /^\/api\/resources$/, (s, ctx) => {
+  const window = pageWindow(ctx.query)
+  if (!window) return code('bad_request', 400)
   const kind = ctx.query.get('kind')
   const q = (ctx.query.get('q') || '').trim().toLowerCase()
-  const limit = Number(ctx.query.get('limit') || 0)
-  const offset = Math.max(0, Number(ctx.query.get('offset') || 0))
+  const { limit, offset } = window
   // The searchable text of one row, matching agenthub's `matches()`: id, name,
   // description, endpoint and tags. Display name and capabilities are rendered
   // but deliberately not searched. A whole-record PUT can drop fields, so a
   // missing value joins as nothing instead of turning the page into a crash.
-  const haystack = (row) => [
+  // Each field is tested on its own: joining them would let a phrase match
+  // across a field boundary ("planner breaks") that the server never matches.
+  const fields = (row) => [
     row.id, row.name, row.description, row.endpoint, ...(row.tags || []),
-  ].map((value) => (typeof value === 'string' ? value : '')).join(' ').toLowerCase()
-  const matches = (row) => !q || haystack(row).includes(q)
+  ].map((value) => (typeof value === 'string' ? value.toLowerCase() : ''))
+  const matches = (row) => !q || fields(row).some((field) => field.includes(q))
   // The kind tabs and the health summary describe the searched catalogue, not
   // the current window — a tab must not read 0 because the page in view belongs
   // to another kind. They are therefore computed before `kind` narrows the set.

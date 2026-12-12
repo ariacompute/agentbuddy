@@ -74,8 +74,66 @@ describe('KnowledgeView', () => {
     await wrapper.find('input[type="text"]').setValue('agent-9')
     await wrapper.findAll('button').find((b) => b.text() === 'Refresh').trigger('click')
     // The reload is dispatched by the click handler, so wait for the call
-    // instead of assuming one macrotask was enough.
-    await vi.waitFor(() => expect(listKnowledge).toHaveBeenLastCalledWith('agent-9'))
+    // instead of assuming one macrotask was enough. The window travels with it.
+    await vi.waitFor(() => expect(listKnowledge).toHaveBeenLastCalledWith('agent-9', { limit: 10, offset: 0 }))
+  })
+
+  it('reads one window and states the total the server reported', async () => {
+    listKnowledge.mockResolvedValue({ chunks: [{ id: 'k1', chunkText: 'first page' }], total: 42, limit: 10, offset: 0 })
+    const { wrapper } = mountWith(KnowledgeView)
+    await flushPromises()
+
+    // The corpus is paged server-side; the screen holds one window only.
+    expect(listKnowledge).toHaveBeenCalledWith('', { limit: 10, offset: 0 })
+    expect(wrapper.find('.pager-range').text()).toBe('1–1 of 42')
+    // The chip counts the whole filtered set, not the page.
+    expect(wrapper.findAll('.chip').at(0).text()).toBe('42')
+  })
+
+  it('pages forward and back and restarts at the first page on a bigger window', async () => {
+    listKnowledge.mockResolvedValue({ chunks: [{ id: 'k1', chunkText: 'window' }], total: 42 })
+    const { wrapper } = mountWith(KnowledgeView)
+    await flushPromises()
+    const button = (label) => wrapper.findAll('button').find((b) => b.text() === label)
+
+    await button('Next').trigger('click')
+    await flushPromises()
+    expect(listKnowledge).toHaveBeenLastCalledWith('', { limit: 10, offset: 10 })
+    expect(wrapper.find('.pager-range').text()).toBe('11–11 of 42')
+
+    await button('Previous').trigger('click')
+    await flushPromises()
+    expect(listKnowledge).toHaveBeenLastCalledWith('', { limit: 10, offset: 0 })
+
+    // The size change is a new window, so it starts at its first page.
+    await button('Next').trigger('click')
+    await flushPromises()
+    await wrapper.find('.pager-size select').setValue('25')
+    await flushPromises()
+    expect(listKnowledge).toHaveBeenLastCalledWith('', { limit: 25, offset: 0 })
+  })
+
+  it('refuses to step off either end of the window', async () => {
+    listKnowledge.mockResolvedValue({ chunks: [], total: 0 })
+    const { wrapper } = mountWith(KnowledgeView)
+    await flushPromises()
+    const calls = listKnowledge.mock.calls.length
+
+    // Both guards are also reachable when the buttons behind them are absent.
+    wrapper.vm.prevPage()
+    wrapper.vm.nextPage()
+    await flushPromises()
+    expect(listKnowledge.mock.calls.length).toBe(calls)
+  })
+
+  it('states 0–0 when the window is empty and keeps the pager for the corpus', async () => {
+    listKnowledge.mockResolvedValue({ chunks: [], total: 3 })
+    const { wrapper } = mountWith(KnowledgeView)
+    await flushPromises()
+
+    // A window past the end is an empty page, not an empty corpus.
+    expect(wrapper.find('.pager-range').text()).toBe('0–0 of 3')
+    expect(wrapper.text()).toContain('No knowledge chunks yet.')
   })
 
   it('says the feature is off instead of showing an empty list', async () => {

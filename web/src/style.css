@@ -2830,31 +2830,36 @@ audio {
   gap: 8px;
 }
 
+/* The swatch is a real edge, drawn with the same stroke-dasharray as the
+   .topo-edge rules above: a CSS border dashed/dotted pattern cannot reproduce
+   ratios like 2 6 or 1 5, so the legend promised a line the graph never drew. */
 .topo-swatch {
   display: inline-block;
   width: 34px;
-  height: 0;
-  border-block-start: 2px solid var(--text-2);
+  height: 4px;
 }
 
-.topo-swatch.bind {
-  border-block-start-style: dashed;
-  border-color: var(--stroke-3);
+.topo-swatch line {
+  stroke: var(--text-2);
+  stroke-width: 2;
 }
 
-.topo-swatch.failed {
-  border-block-start-style: dotted;
-  border-color: var(--text-1);
+.topo-swatch.bind line {
+  stroke: var(--stroke-2);
+  stroke-dasharray: 5 5;
 }
 
-.topo-swatch.skipped {
-  border-block-start-style: dashed;
-  border-color: var(--text-3);
+.topo-swatch.failed line {
+  stroke-dasharray: 2 6;
 }
 
-.topo-swatch.waiting {
-  border-block-start-style: dashed;
-  border-color: var(--text-2);
+.topo-swatch.skipped line {
+  stroke: var(--text-3);
+  stroke-dasharray: 1 5;
+}
+
+.topo-swatch.waiting line {
+  stroke-dasharray: 4 3;
 }
 
 .topo-lower {

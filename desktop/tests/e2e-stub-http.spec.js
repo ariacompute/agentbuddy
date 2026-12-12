@@ -449,6 +449,23 @@ describe('knowledge and resources', () => {
     expect(res.json.total).toBe(3)
   })
 
+  it('refuses an illegal list window the way the server does', async () => {
+    // agenthub's pageWindow() answers 400 bad_request for a non-integer, a
+    // negative bound, and a limit above its 200 cap; the stub used to clamp
+    // all of them and answer 200. Both paged endpoints share the parser.
+    for (const query of ['limit=abc', 'offset=abc', 'limit=1.5', 'limit=-1', 'offset=-1', 'limit=500']) {
+      const res = await call('GET', `/api/knowledge?${query}`)
+      expect(res.status, query).toBe(400)
+      expect(res.json).toEqual({ code: 'bad_request' })
+    }
+    expect((await call('GET', '/api/resources?limit=500')).status).toBe(400)
+    expect((await call('GET', '/api/resources?offset=-1')).status).toBe(400)
+    expect((await call('GET', '/api/resources?limit=abc')).status).toBe(400)
+    // The cap itself and an explicit zero are legal windows, not refusals.
+    expect((await call('GET', '/api/knowledge?limit=200')).status).toBe(200)
+    expect((await call('GET', '/api/resources?limit=0&offset=0')).status).toBe(200)
+  })
+
   it('windows and searches the catalogue the way the server does', async () => {
     const all = await call('GET', '/api/resources')
     expect(all.json.resources).toHaveLength(4)
@@ -484,6 +501,10 @@ describe('knowledge and resources', () => {
     // A display-name-only phrase and a capability-only token stay misses.
     expect((await call('GET', '/api/resources?q=refund%20skill')).json.resources).toEqual([])
     expect((await call('GET', '/api/resources?q=create_issue')).json.resources).toEqual([])
+    // Fields are searched one at a time, like the server: "planner" is the
+    // name and "breaks" starts the description, but no single field carries
+    // the phrase, so the joined-haystack false hit is gone.
+    expect((await call('GET', '/api/resources?q=planner%20breaks')).json.resources).toEqual([])
     const both = await call('GET', '/api/resources?kind=skill&q=legacy')
     expect(both.json.resources.map((r) => r.id)).toEqual(['resource-3'])
 

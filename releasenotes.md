@@ -140,12 +140,25 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   3D→2D→3D toggle during that load discard the stale scene instead of leaking a
   renderer and a 60fps animation loop. Flow edges are driven by real task spans
   (`GET /api/tasks/{id}/spans`); the `skipped` and `input-required` hop statuses
-  get their own dash pattern and legend rows instead of looking healthy. Every
-  node carries a transparent `.topo-hit` circle at least 60 user units across
-  (≥43 CSS px measured), so the graph itself is a real 44px touch target and the
-  E2E journey clicks it. The whole catalogue is re-read about once a minute rather
-  than on every 5s poll, and polling pauses while the document is hidden; tasks and
-  their spans keep the 5s cadence.
+  get their own dash pattern and legend rows instead of looking healthy, and the
+  legend draws those patterns with a real `<line>` instead of a border style it
+  could never match. Every node carries a transparent `.topo-hit` circle sized
+  against the scale the SVG is painted at (22 CSS px of radius, never below the
+  previous 30 user units), so the graph stays a 44px touch target on a narrow
+  stage or a zoomed view instead of shrinking to 36.3px, and the E2E journey
+  measures it. The whole catalogue is re-read about once a minute rather than on
+  every 5s poll, and polling pauses while the document is hidden; tasks keep the
+  5s cadence, while a task's trace is read once — running tasks push new spans on
+  their event stream — and re-read about once a minute as the safety net for a
+  stream that died.
+- **Paged knowledge corpus**: `GET /api/knowledge` answers the paged envelope
+  agenthub sends — `{chunks,total,limit,offset}`, newest first with `id` as the
+  tiebreak — and the Knowledge screen reads one window at a time with a page-size
+  control and an honest "1–10 of 137" range, instead of pulling the whole corpus
+  and calling its page length "total". `limit: 0` is never sent from the screen.
+  The stub answers the same envelope and now refuses the same illegal windows the
+  server refuses (`limit=abc`, `offset=-1`, `limit=500` → `400 bad_request`)
+  instead of clamping them into a 200.
 - **Conversation extras** (F11.4 / F12.2 / F12.3 / F14.4 / F15.2): a computer card
   carries a takeover switch that says it is UI-only and never calls an endpoint;
   the thread composer uploads a file to the shared-files store and keeps it as an
@@ -364,7 +377,7 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **44 spec files, 1192 cases**, all offline.
+  handler). **44 spec files, 1198 cases**, all offline.
 - **Every literal copy key is checked against its own namespace**:
   `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
   declares, and asserts every literal `t('key')` resolves to a non-empty English
@@ -389,8 +402,8 @@ The node lives in the Rust process. The web view only reads its state through
   so choosing a file before the mount read landed can no longer upload a clip the
   server will reject.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (15435 statements, 3051 branches, 623 functions,
-  15435 lines). No defensive arm is left untested and no file is excluded from the
+  lines, branches and functions (15560 statements, 3082 branches, 629 functions,
+  15560 lines). No defensive arm is left untested and no file is excluded from the
   report.
 - **The topology tab is tested at both ends**: jsdom cases pin the 2D projection,
   the mount token's three stale paths (toggle, unmount, failed import), the
@@ -405,11 +418,11 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **26 spec files, 500 cases** over the icon encoder, the version
+  of trusting them: **26 spec files, 503 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included), the
   entry-point helper and an E2E spec-hygiene scan — **100%** of statements, lines,
-  branches and functions (3648 statements, 3648 lines, 1343 branches and 262
+  branches and functions (3682 statements, 3682 lines, 1362 branches and 263
   functions over `e2e/**` and `scripts/**`, with no exclusion). It
   needs no Rust toolchain, so CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's

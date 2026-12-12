@@ -134,7 +134,7 @@
 | F9.3 | 预算：由 `/api/tasks` 派生（任务数、状态分布、产物字节、span 时长），固定展示「派生估算，非真实计费」 |
 | F9.4 | **目录分页**：目录按服务端窗口读取（`?limit=25/50/100&offset=`，`limit=0` 为全量），翻页条只陈述服务端回报的 `total`（「x–y / 共 N」）；kind 页签用 `counts`（与 kind 过滤无关的全目录计数），健康汇总用 `health`；搜索走服务端 `q`，250ms 防抖，改筛选/页大小回第一页；空页（offset 越过结尾）照实显示 |
 | F9.5 | **批量读取**：`POST /api/resources/batch`（≤100 id，按请求顺序去重）把一页里引用的 `resourceId` 一次解析成名字（Tasks 列表），`missing` 中的 id 回落显示原 id（服务端的确定回答，不重试）；整次调用失败自动重试一次，仍失败则保留裸 id 并显示「名称暂不可用 + 重试」提示，批量失败不影响列表本身 |
-| F9.6 | **拓扑标签**：`/org` 页在原目录之上加「目录 / 拓扑」两个标签（不新增第 17 屏；拓扑标签 `v-if` 懒挂载，离开即停轮询、关 SSE）。口径是「任务活动 + agent 绑定」：in-use 为任务或其 span 触达的资源，并拉入**被用到**的 agent 所绑定的 mcp / skill（反向不展开）；全部资产为整份目录。flow 边取同一任务按 `startAt` 排序后的相邻 span（控制 span 无 `resourceId` 时跳过）；同 `from → to` 合并为一条边，flow 优先于 bind、状态取两端 span 中较差者、时间取最新；目录里已不存在的 id 不造节点。2D 为手写 SVG 六列固定泳道（几何来自纯函数 `layout2d()` / `edgePath()`）；3D 为 three.js / WebGL（`three@0.187.0`，`import()` 单独分包，2D 不加载；`WebGLRenderer` 不可用或场景构造失败即回退 2D 并说明）。数据 5s 单飞轮询，活跃任务经 `subscribeTaskEvents` 订阅：`task_span_update` 只重拉该任务 span，`task_status_update` 重拉任务列表并收敛订阅；已完成任务的 span 不重复拉取 |
+| F9.6 | **拓扑标签**：`/org` 页在原目录之上加「目录 / 拓扑」两个标签（不新增第 17 屏；拓扑标签 `v-if` 懒挂载，离开即停轮询、关 SSE）。口径是「任务活动 + agent 绑定」：in-use 为任务或其 span 触达的资源，并拉入**被用到**的 agent 所绑定的 mcp / skill（反向不展开）；全部资产为整份目录。flow 边取同一任务按 `startAt` 排序后的相邻 span（控制 span 无 `resourceId` 时跳过）；同 `from → to` 合并为一条边，flow 优先于 bind、状态取两端 span 中较差者、时间取最新；目录里已不存在的 id 不造节点。2D 为手写 SVG 六列固定泳道（几何来自纯函数 `layout2d()` / `edgePath()`）；3D 为 three.js / WebGL（`three@0.187.0`，`import()` 单独分包，2D 不加载；`WebGLRenderer` 不可用或场景构造失败即回退 2D 并说明）。数据 5s 单飞轮询，整份目录改成约每分钟重读一次；活跃任务经 `subscribeTaskEvents` 订阅：`task_span_update` 只重拉该任务 span，`task_status_update` 重拉任务列表并收敛订阅；已完成任务的 span 不重复拉取，任务轨迹每条只读一次（运行中由事件流推送），另有约每分钟一次兜底重读 |
 
 ## 2B. 融合标杆项目的扩展特性（F10–F18）
 
@@ -190,7 +190,7 @@
 | F14.2 | 技能自动蒸馏（规划）：将完成任务对话蒸馏为可复用技能，**首版仅记录触发点**，真实蒸馏标 `TODO(real)` | Octop 自我进化、openbot 自动蒸馏 |
 | F14.3 | per-agent 知识库（Company Brain）：`knowledge` 表存储向量/文本切片，检索经 mock RAG 返回确定性片段；真实嵌入/检索标 `TODO(real)` | Octop Company Brain、Velozity Company Brain |
 | F14.4 | **已落地**：persona 编辑器新增 `knowledge_ref`（读 / 写 / 保存），agenthub `registry.Persona` 持久化该字段；Threads 委派时服务端按每个被提及 agent 的 `knowledge_ref` 读取 `knowledge` 片段并前置到该次运行的 prompt（仅上下文，不改写已存消息；语料缺失或不可读时静默跳过）；**桌面旅程** `persona-knowledge-files.spec.js`「saves the knowledge reference with the persona」读回保存值 | — |
-| F14.5 | **已落地**：独立知识库屏（`/knowledge`，侧栏有入口）——按 agent 过滤 `listKnowledge(agentId?)`，只读列出片段正文与来源引用；`feature_unavailable` 显示「该服务端功能已关闭」而不是空列表，其他错误显示原因 | — |
+| F14.5 | **已落地**：独立知识库屏（`/knowledge`，侧栏有入口）——服务端窗口分页（`listKnowledge(agentId?, {limit, offset})`，每页 10/25/50，读信封里的 `total` 显示「1–10 / 共 N」，换 agent 或页大小回第一页），只读列出片段正文与来源引用；裸数组的旧服务端按「整份就是一页」处理；`feature_unavailable` 显示「该服务端功能已关闭」而不是空列表，其他错误显示原因 | — |
 
 ### F15 建议与富结果
 

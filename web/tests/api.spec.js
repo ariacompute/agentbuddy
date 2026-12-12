@@ -897,12 +897,18 @@ describe('F10–F16 api helpers', () => {
     })
   })
 
-  it('knowledge helper adds the agentId query only when present', async () => {
+  it('knowledge helper adds the agentId and page window query', async () => {
     fetchMock.mockResolvedValue(jsonResponse([]))
     await listKnowledge('a1')
     expect(lastCall()[0]).toBe('/api/knowledge?agentId=a1')
     await listKnowledge()
     expect(lastCall()[0]).toBe('/api/knowledge')
+    // The window is the server's: an explicit zero limit and a first page are
+    // legal, an absent offset is not sent at all.
+    await listKnowledge('a1', { limit: 0, offset: 0 })
+    expect(lastCall()[0]).toBe('/api/knowledge?agentId=a1&limit=0')
+    await listKnowledge('', { limit: 25, offset: 50 })
+    expect(lastCall()[0]).toBe('/api/knowledge?limit=25&offset=50')
   })
 
   it('resource create/update wrap the body and path', async () => {

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, click, clickContaining, hash, pageText, remount, step,
-  waitFor, waitForElement, waitForText,
+  waitFor, waitForElement, waitForSelectorText, waitForText,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
 
@@ -175,7 +175,9 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
       await open()
       await pickAgent()
       const chip = await waitForElement(wd, CSS, '.ability-chip.is-unresolved', info.timeoutMs)
-      expect(await wd.text(chip)).toContain('mcp_gone')
+      // Poll the chip's own text: WebKit answers '' for the first frame after an
+      // element exists, so a single wd.text() here read an empty string.
+      await waitForSelectorText(wd, CSS, '.ability-chip.is-unresolved', 'mcp_gone', info.timeoutMs)
       // The server reports what it could not render, so the preview says so too.
       await waitForText(wd, t('abilities', 'unresolved'), info.timeoutMs)
 
