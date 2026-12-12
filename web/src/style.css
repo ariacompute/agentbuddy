@@ -2724,8 +2724,9 @@ audio {
   outline: none;
 }
 
-/* The dot and halo stay visual; this transparent disc is the pointer target and
-   keeps the node above the 44px touch floor once the SVG is scaled down. */
+/* The dot, halo and label stay visual; this transparent disc is the pointer
+   target and keeps the node above the 44px touch floor once the SVG is scaled
+   down. */
 .topo-node .topo-hit {
   fill: transparent;
   pointer-events: all;
@@ -2735,6 +2736,9 @@ audio {
   fill: none;
   stroke: transparent;
   stroke-width: 1.5;
+  /* Visual only: the transparent .topo-hit disc above carries every pointer
+     event, including the centre the dot would otherwise intercept. */
+  pointer-events: none;
 }
 
 .topo-node:hover .topo-halo,
@@ -2747,6 +2751,9 @@ audio {
   fill: var(--bg-elevated);
   stroke: var(--text-2);
   stroke-width: 1.6;
+  /* The dot is painted above the disc, so without this a click on the node's
+     centre is reported as intercepted by the dot instead of hitting the disc. */
+  pointer-events: none;
 }
 
 .topo-node.active .topo-dot {
