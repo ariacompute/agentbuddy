@@ -290,6 +290,29 @@ Steps:
 
    then re-run `shoot.mjs`.
 
+   **Headless hosts without a GPU** (WSL, CI containers): for the screenshot spec
+   alone, add `LIBGL_ALWAYS_SOFTWARE=1`. On the accelerated path WebKitGTK has no
+   usable `/dev/dri`, and the captured PNGs come back with rounded corners drawn as
+   corner-seamed rectangles (a faint X across every pill, notched input corners);
+   software GL renders clean edges and the 32 captures still finish in ~31s:
+
+   ```bash
+   cd desktop && LIBGL_ALWAYS_SOFTWARE=1 ./node_modules/.bin/vitest run \
+     --config e2e/vitest.config.js screenshots
+   ```
+
+   Keep it off the journey run: with software GL the shared WebView died mid-suite
+   (`invalid session id: … session deleted because of page crash or hang`) and every
+   later spec inherited the dead session. Equally, do **not** reach for
+   `WEBKIT_DISABLE_COMPOSITING_MODE=1` — it makes each capture ~10× slower and the
+   screenshots case times out at 60s.
+
+   A proxy exported into the shell (`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`,
+   upper or lower case) also breaks startup: `tauri-driver` dials its own native
+   driver through the proxy, the connection is refused, and the run dies at
+   `setup-failed` after the 120s timeout. Strip them for the run —
+   `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy …`.
+
 3. **Start the real agenthub and ensure `E2E_SERVER_URL` is reachable**, then run the
    entry point. The login account is read from `E2E_LIVE_EMAIL` / `E2E_LIVE_PASSWORD`
    (no committed defaults — set them in your environment before running):

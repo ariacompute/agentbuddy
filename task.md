@@ -2980,9 +2980,9 @@ data?.chunks || []`，两种形状都吃。
 | P3-3 | `AGENTS.md` 与 `releasenotes.md` / `releasenotes_cn.md` 的基线改成实测：web 44 spec / **1198** 用例、15560 / 3082 / 629；desktop 26 spec / **503** 用例、3682 / 1362 / 263。分支数并行跑时会浮动，基线仍取 `--no-file-parallelism`。 |
 | P3-4 | `README.md` / `README_cn.md` 的拓扑描述改成「任务与 spans 每 5s、整份目录约每分钟」。 |
 | P3-5 | 本条 M67 与 M66，加 §3 的 knowledge 分页与拓扑条目进 `releasenotes.md` / `releasenotes_cn.md`。 |
-| v6 P2-1 | `cdec6c8` 已把 `.topo-hit` 画成节点的指针目标（dot/halo `pointer-events: none`）；jsdom 用例覆盖命中圈几何，E2E 复核受上面的 WebDriver 阻塞影响，未在本机重跑。 |
+| v6 P2-1 | `cdec6c8` 已把 `.topo-hit` 画成节点的指针目标（dot/halo `pointer-events: none`）；jsdom 用例覆盖命中圈几何，真 WebView 的 `topology.spec.js` 本轮也跑过并通过（点编号与实现都来自真实布局）。 |
 | v6 P2-2 | `settings-i18n-theme.spec.js`：`openSettings()` 等控件回显 shell 配置后才操作；通知开关点完先轮询 `checked === false` 再填静默分钟；语言/主题写配置改成轮询 `proxy.config()`，不再读即时快照。 |
-| v6 P3-1 | **本机无法重拍**：WSL 上应用能起来，但 WebKitWebDriver 的 New Session 等满 120s 也不返回（xvfb 与 WSLg、加不加 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` 都一样），`e2e/artifacts/events.jsonl` 停在 `setup-failed`。截图脚本本身已经按 `/api/tasks` 的真实 id 取图，需在 Linux 权威环境跑 `make e2e`（或 `node e2e/shoot.mjs`）重拍 05/06/07；本轮未改这三张图。 |
+| v6 P3-1 | **已重拍**：WSL 上原本每次都卡在 WebKitWebDriver 的 New Session（120s 后 `setup-failed`），差异在环境：shell 里导出着 `HTTP(S)_PROXY=127.0.0.1:7897`，tauri-driver 回连 driver 也走代理，于是 `tcp connect error … Connection refused (os error 111)`。把 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`（含小写）从环境里去掉后 `make e2e` 直接全绿，`screenshots.spec.js` 顺手把 16 屏 × 中英共 32 张全部按真实数据重拍：05/06 现在是有业务数据的任务卡片与带 Trace span 的任务详情，07 是当前目录页。 |
 | v6 P3-2 | stub 的 `q` 逐字段匹配（id / name / description / endpoint / tags），不再把字段拼起来，「planner breaks」这类跨字段短语不再误命中。 |
 | v6 P3-3 | `.topo-hit` 半径按 SVG 实际绘制比例换算（`22 / viewScale`，下限 30 用户单位），窄窗口/缩放下仍是 44 CSS px；`onResize` 与每次重绘后重新测量。 |
 | v6 P3-4 | traces 不再每 5s 每任务扇出：已缓存的轨迹直接复用（运行中的任务由事件流推送），只有约每分钟一次兜底重读。 |
@@ -2998,7 +2998,10 @@ data?.chunks || []`，两种形状都吃。
 | `cd desktop && bun run test:coverage` | 26 spec / **503** 用例；四项 **100%**（3682 / 1362 / 263 / 3682），exit 0 |
 | `cd web && bun run build` | 通过；主包 707.74 kB（gzip 267.44，知识库翻页带来的增量）、three 分块 753.47 kB、CSS 41.97 kB |
 | `E2E_CONTRACT_ONLY=1 vitest run --config e2e/vitest.config.js` | **16 passed / 127 skipped**（stub 契约 + 跨仓库契约全绿） |
-| 桌面 E2E（真 WebView） | 本机跑不了：WebKitWebDriver 的 New Session 120s 超时（应用进程起得来，见上表 v6 P3-1），所以 v6 P2-1 的 E2E 复核与截图重拍都留待 Linux 权威环境 |
+| 桌面 E2E（真 WebView） | **16 spec / 143 用例全绿**，连跑两次（169.4s / 183.7s），`run.json` 记 `status: finished`、`nativeDriverPortReleased: true`。前提是把 proxy 变量从环境里摘掉：`env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy make e2e`（带着代理时 tauri-driver 连不上自己的 driver，只会在 `events.jsonl` 留 `setup-failed`）。本次真跑了 v6 P2-1 的命中圈与 v6 P3-3 的缩放换算 |
+| 截图重拍 | `screenshots.spec.js` 单跑 30.7s / 31.7s 两次重拍 16 屏 × 中英 **32 张**，两次产物逐字节一致。重拍时补 `LIBGL_ALWAYS_SOFTWARE=1`：这台 WSL 没有可用 `/dev/dri`，走加速合成时圆角按钮被画成「矩形 + 对角接缝」（Refresh、语言下拉、选中的导航项上都有淡淡的 X，输入框四角有方缺口），改用软件 GL 后干净。反例：`WEBKIT_DISABLE_COMPOSITING_MODE=1` 每张慢十倍，撞 60s 用例超时；把 `LIBGL_ALWAYS_SOFTWARE=1` 带到整轮 `make e2e` 上则 WebView 在 connect.spec 处崩掉（`invalid session id … session deleted because of page crash or hang`），44 条连坐失败，所以软件 GL 只用于截图单跑。三条环境坑写进了 `desktop/e2e/README.md` 的故障排查 |
 | `cargo test` | 289 passed / 2 failed；失败两条是 `unreachable` vs `timeout` 的环境差异（本机 WSL 把不可达目标路由成超时），Rust 侧本轮零改动 |
 
-- 未提交。
+- 已提交：`b319627 fix(chore): close the v7 assessment's six findings and the v6 leftovers`（代码、
+  测试与文档）。截图 `screenshots/{en,zh}/*.png` 共 32 张在本轮由 `screenshots.spec.js` 重拍，
+  已暂存但未提交。
