@@ -36,6 +36,8 @@ describe('errors', () => {
       'computer_not_found',
       'schedule_not_found',
       'schedule_invalid',
+      'knowledge_not_found',
+      'knowledge_invalid',
       'skill_distill_disabled',
       'feature_unavailable',
     ]

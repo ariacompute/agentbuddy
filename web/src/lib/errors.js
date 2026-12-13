@@ -140,6 +140,8 @@ export const CODE_KEYS = {
   computer_not_found: 'computerNotFound',
   schedule_not_found: 'scheduleNotFound',
   schedule_invalid: 'scheduleInvalid',
+  knowledge_not_found: 'knowledgeNotFound',
+  knowledge_invalid: 'knowledgeInvalid',
   skill_distill_disabled: 'skillDistillDisabled',
   // Single sentinel for any agent-capability endpoint whose backend store is not
   // wired in (computers / schedules / knowledge). Replaces computer_disabled and
