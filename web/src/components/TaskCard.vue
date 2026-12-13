@@ -2,7 +2,7 @@
 import { useRouter } from 'vue-router'
 import { useCopy } from '../lib/use-copy.js'
 import StateDot from './StateDot.vue'
-import { formatDuration } from '../lib/format.js'
+import { formatTime } from '../lib/format.js'
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -12,7 +12,7 @@ const props = defineProps({
   // screen that has none leaves it empty and the id stands in.
   label: { type: String, default: '' },
 })
-const { t } = useCopy('task')
+const { t, lang } = useCopy('task')
 const router = useRouter()
 
 function open() {
@@ -34,7 +34,11 @@ function open() {
     </p>
     <div v-if="!dense" class="row muted" style="font-size:11px;gap:8px;margin-top:6px">
       <span>{{ t('updated') }}</span>
-      <span class="chip chip-mono">{{ formatDuration(task.status?.timestamp ? Date.now() - new Date(task.status.timestamp).getTime() : 0) }}</span>
+      <!-- The stamp, not "now - stamp": an age chip is a live clock read on every
+           paint, so two runs of the same fixtures disagree and the screenshot
+           album cannot be reproduced. The absolute time also says *when*, which
+           "44358m 50s" never did. -->
+      <span class="chip chip-mono">{{ formatTime(task.status?.timestamp, lang) }}</span>
     </div>
   </div>
 </template>

@@ -93,6 +93,11 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   shell falls back to an owner-only `session.json`, logs the fact, and reports the
   backend as `sessionBackend` through `/__shell/config`. An existing plaintext
   session is migrated on first read and then deleted.
+- **Icon-only buttons are named in the interface's language**: the theme toggle,
+  the notification panel's close button and a channel row's delete button paint a
+  glyph and nothing else, so their `aria-label` is the entire accessible name. All
+  three read the shell copy (`themeLabel` / `actionClose` / `actionDelete`) now,
+  instead of the hardcoded English words they used to carry.
 
 ## 3. Workbench
 
@@ -205,8 +210,21 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   `file_not_found`. All four screens take that as "already done" and reload, instead of
   raising a refusal in front of a row that no longer exists; every other failure still
   surfaces with localized copy and leaves the row in place.
+- **Knowledge codes are localized too**: the two machine codes agenthub added for the
+  knowledge store — `knowledge_not_found` and `knowledge_invalid` — are in the copy
+  table and translated in all 13 languages (133 codes). Audited against agenthub's own
+  sources: every code the server can emit resolves to a sentence here, and the only
+  entries the server does not emit are the two documented compatibility aliases.
 - **i18n & theme**: a language switcher (13 languages) and light/dark theme,
   persona avatars and a notification center.
+- **Task cards say when, not how long ago**: the "Updated" chip prints the status
+  stamp in the viewer's locale instead of `now - timestamp`. The old age text had
+  no unit above minutes, so a month-old task read "44358m 50s"; it also read the
+  clock on every paint, which is why two captures of the same screen never
+  matched.
+- **Every screen titles itself**: the topbar reads the same copy as the sidebar on
+  all 15 top-level routes. `/abilities` and `/files` fell back to "Workbench"
+  because the title map had no entry for those two route names.
 
 ## 4. Channels, Connectors & Speech
 
@@ -377,7 +395,7 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **44 spec files, 1198 cases**, all offline.
+  handler). **44 spec files, 1204 cases**, all offline.
 - **Every literal copy key is checked against its own namespace**:
   `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
   declares, and asserts every literal `t('key')` resolves to a non-empty English
@@ -402,9 +420,9 @@ The node lives in the Rust process. The web view only reads its state through
   so choosing a file before the mount read landed can no longer upload a clip the
   server will reject.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (15560 statements, 3082 branches, 629 functions,
-  15560 lines). No defensive arm is left untested and no file is excluded from the
-  report.
+  lines, branches and functions (15599 statements, 3086–3087 branches, 629
+  functions, 15599 lines). No defensive arm is left untested and no file is
+  excluded from the report.
 - **The topology tab is tested at both ends**: jsdom cases pin the 2D projection,
   the mount token's three stale paths (toggle, unmount, failed import), the
   hit-circle geometry, the slower catalogue cadence with the hidden-document
@@ -422,7 +440,7 @@ The node lives in the Rust process. The web view only reads its state through
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included), the
   entry-point helper and an E2E spec-hygiene scan — **100%** of statements, lines,
-  branches and functions (3682 statements, 3682 lines, 1362 branches and 263
+  branches and functions (3684 statements, 3684 lines, 1362–1363 branches and 263
   functions over `e2e/**` and `scripts/**`, with no exclusion). It
   needs no Rust toolchain, so CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
@@ -503,3 +521,20 @@ The node lives in the Rust process. The web view only reads its state through
   port whether it is free (reaping once more by image name if not), recording
   `nativeDriverPortReleased` in `run.json`. The E2E document's case count is back
   in step with the suite: 16 specs / 143 cases.
+- **The screenshot album proves what it captures**: before every shutter,
+  `specs/screenshots.spec.js` asserts that the topbar names the route the way the
+  sidebar does — in both languages, on all 16 screens — and that the two detail
+  screens render their body rather than their "not found" arm. A detail id has to
+  be read from the server: the generator used to fall back to `task-2`, which is
+  precisely how the album shipped an error page for four rounds, and
+  `e2e-spec-hygiene.spec.js` now rejects an invented `|| 'task-…'` id outright.
+- **The 44px hit target is measured again after a 3D round trip**:
+  `org-channels.spec.js` narrows the stage to 520px while the canvas owns it,
+  changes the scope the unmounted SVG cannot measure, switches back to 2D and
+  asserts every hit disc is still at least 44px. The panel never re-measured the
+  SVG that came back, which was the last open defect from the v8 assessment.
+- Coverage baselines are records of a measurement, not targets to round: web is
+  44 specs / **1204** cases, 15599 statements, 3087 branches (3086–3087 across runs) and 629 functions;
+  desktop is 26 specs / **503** cases, 3684 statements, 263 functions and a branch
+  count that alternates between 1362 and 1363 on the same command, so the document
+  states the range.

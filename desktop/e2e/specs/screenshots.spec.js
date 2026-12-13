@@ -1,14 +1,21 @@
 // Screenshot generator: drives the single already-authenticated desktop session
 // through every screen, in English and Chinese (light theme), and writes one PNG
-// per screen to agentbuddy/screenshots/<lang>/<feature>.png. It does NOT assert
-// on app behaviour — a failed shot is logged (events.jsonl + failure screenshot)
-// and skipped so the remaining 31 still land.
+// per screen to agentbuddy/screenshots/<lang>/<feature>.png.
+//
+// A shot is only taken of a screen that proves it is that screen: the topbar has
+// to name the route the way the sidebar does, and the two detail screens have to
+// show their body rather than their "not found" arm. A failed shot is recorded
+// (events.jsonl + failure screenshot) and counted; the spec fails if any shot
+// was not taken. That is what the album's first four rounds were missing: an
+// error page and an empty list both look like a successful capture.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, navigateHash, pageFetch, scrollToTop, selectLanguage, step, waitForElement,
+  waitForSelectorText,
 } from '../driver/helpers.mjs'
 import { signIn, signOut } from '../driver/session.mjs'
+import { NAV, t } from '../driver/selectors.mjs'
 import { saveScreenshot } from '../harness/report.mjs'
 
 const { info, cfg, wd } = e2eContext()
@@ -64,25 +71,48 @@ function firstId(res, pluralKey) {
 }
 
 /** Live servers have no fixed fixtures; pull a real id so detail screens render. */
+async function firstIdFrom(wd, path, pluralKey) {
+  const res = await pageFetch(wd, path)
+  const id = firstId(res, pluralKey)
+  if (!id) {
+    // Never invent one: `task-2` on a server that has no task-2 renders the
+    // "not found" page, and that is exactly the album this suite shipped for
+    // four rounds — a screenshot of a working feature that shows an error.
+    throw new Error(`${path} listed no ${pluralKey} id (${JSON.stringify(res?.body).slice(0, 200)})`)
+  }
+  return id
+}
+
 async function resolveRoute(wd, route) {
-  if (route === '/threads/:id') {
-    const res = await pageFetch(wd, '/api/threads').catch(() => null)
-    const id = firstId(res, 'threads') || 'thread-1'
-    return `/threads/${id}`
-  }
-  if (route === '/tasks/:id') {
-    const res = await pageFetch(wd, '/api/tasks').catch(() => null)
-    const id = firstId(res, 'tasks') || 'task-2'
-    return `/tasks/${id}`
-  }
+  if (route === '/threads/:id') return `/threads/${await firstIdFrom(wd, '/api/threads', 'threads')}`
+  if (route === '/tasks/:id') return `/tasks/${await firstIdFrom(wd, '/api/tasks', 'tasks')}`
   return route
 }
 
-async function waitForScreen(wd, route) {
+// The title the topbar must show, read from the same copy the sidebar uses so a
+// missing map entry cannot pass: `abilities` and `files` fell back to "Workbench"
+// and the album below shipped that mistake.
+const DETAIL_OF = { '/threads/:id': '/threads', '/tasks/:id': '/tasks' }
+
+function titleOf(route, lang) {
+  const nav = DETAIL_OF[route] || route
+  const entry = NAV.find(([, , path]) => path === nav)
+  return entry ? t(entry[0], entry[1], lang) : null
+}
+
+// The screen's own body, for the two routes whose failure mode is a nearly empty
+// page rather than a visibly broken one.
+const BODY = { '/threads/:id': '.thread', '/tasks/:id': '.task-page .timeline' }
+
+async function waitForScreen(wd, route, lang) {
   if (route === '/login') {
     await waitForElement(wd, CSS, 'input[type="email"]', info.timeoutMs)
   } else {
     await waitForElement(wd, CSS, '.shell', info.timeoutMs)
+    const title = titleOf(route, lang)
+    if (title) await waitForSelectorText(wd, CSS, '.topbar .title', title, info.timeoutMs)
+    const body = BODY[route]
+    if (body) await waitForElement(wd, CSS, body, info.timeoutMs)
   }
   // Let lists, avatars and charts paint before the shutter falls.
   await wd.execute('return new Promise((r) => setTimeout(r, 600))').catch(() => {})
@@ -134,7 +164,7 @@ describe.skipIf(info.skipped)('agentbuddy screenshots (en / zh)', () => {
           }
           currentStep = `shot-${lang}-login`
           await step(wd, currentStep, async () => {
-            await waitForScreen(wd, '/login')
+            await waitForScreen(wd, '/login', lang)
             await scrollToTop(wd)
             const png = await wd.screenshot()
             saveScreenshot(png, `${lang}/${prefixFor(route)}_${name}`)
@@ -155,15 +185,17 @@ describe.skipIf(info.skipped)('agentbuddy screenshots (en / zh)', () => {
           await step(wd, currentStep, async () => {
             const path = await resolveRoute(wd, route)
             await navigateHash(wd, path)
-            await waitForScreen(wd, route)
+            await waitForScreen(wd, route, lang)
             const png = await wd.screenshot()
             saveScreenshot(png, `${lang}/${prefixFor(route)}_${name}`)
           })
         }
-      } catch {
+      } catch (error) {
         // step() already recorded the failure and saved a failure screenshot.
+        // Carry its message into the run summary too: "no tasks id" and "the
+        // topbar says Workbench" are different bugs with the same file name.
         failures += 1
-        failed.push(`${lang}/${name} (${route}) @ ${currentStep}`)
+        failed.push(`${lang}/${name} (${route}) @ ${currentStep}: ${error?.message || error}`)
       }
     }
 

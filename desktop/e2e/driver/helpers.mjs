@@ -2,7 +2,7 @@
 // read what it says. Nothing here reaches into Vue internals or a Pinia store.
 import { waitFor } from '../harness/lifecycle.mjs'
 import { appendEvent, saveFailureScreenshot } from '../harness/report.mjs'
-import { containsTextXPath, t, textXPath } from './selectors.mjs'
+import { containsTextXPath, byLabel, t, textXPath } from './selectors.mjs'
 
 // Specs import every helper from this one module. Re-export the poll loop so a
 // journey never has to know which layer owns it (a missing export silently
@@ -193,9 +193,11 @@ export async function selectLanguage(wd, lang, timeoutMs = 10_000) {
 }
 
 export async function toggleTheme(wd, timeoutMs = 10_000) {
-  const before = (await rootState(wd)).theme
-  await click(wd, CSS, 'button.btn-icon[aria-label="Theme"]')
-  await waitFor(async () => (await rootState(wd)).theme !== before, 'theme to change', timeoutMs)
+  const before = await rootState(wd)
+  // The control is a glyph: its accessible name is the only locator, and that
+  // name is translated (the workbench ships 13 languages).
+  await click(wd, CSS, `.topbar ${byLabel('shell', 'themeLabel', before.lang)}`)
+  await waitFor(async () => (await rootState(wd)).theme !== before.theme, 'theme to change', timeoutMs)
   return rootState(wd)
 }
 

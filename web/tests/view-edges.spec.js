@@ -12,6 +12,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mountWith } from './helpers/vue-utils.js'
 import { useWorkbenchStore } from '../src/lib/workbench-store.js'
 import { setLang } from '../src/lib/use-copy.js'
+import { shellCopy } from '../src/lib/copy/shell-copy.js'
 
 vi.mock('../src/lib/api.js')
 
@@ -1020,7 +1021,8 @@ describe('NotificationCenter panel', () => {
     await wrapper.find('button.btn-icon').trigger('click')
     expect(wrapper.find('.notif-center').exists()).toBe(true)
 
-    const close = wrapper.find('button[aria-label="close"]')
+    // The accessible name is the shell's own copy, not a hardcoded English word.
+    const close = wrapper.find(`button[aria-label="${shellCopy.en.actionClose}"]`)
     await close.trigger('click')
     expect(wrapper.find('.notif-center').exists()).toBe(false)
   })

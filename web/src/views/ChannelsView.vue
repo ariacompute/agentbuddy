@@ -104,7 +104,7 @@ onMounted(() => workbench.refreshChannels())
     <div class="grid grid-2" v-else>
       <div v-for="c in workbench.channels" :key="c.id" class="card-wrap">
         <div class="row" style="justify-content:flex-end">
-          <button class="btn-icon btn-sm" :aria-label="'delete'" @click="remove(c.id)"><X :size="15" /></button>
+          <button class="btn-icon btn-sm" :aria-label="ts('actionDelete')" @click="remove(c.id)"><X :size="15" /></button>
         </div>
         <ChannelCard
           :channel="c"

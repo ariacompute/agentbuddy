@@ -6,6 +6,9 @@ import { useCopy } from '../lib/use-copy.js'
 import { Bell, Check, X } from 'lucide-vue-next'
 
 const { t } = useCopy('workspace')
+// The button only paints a glyph, so its accessible name is the sole label a
+// screen reader has; it comes from the shell table like every other icon button.
+const { t: ts } = useCopy('shell')
 const workbench = useWorkbenchStore()
 const router = useRouter()
 const open = ref(false)
@@ -34,7 +37,7 @@ function clearAll() {
         <strong>{{ t('notifiesTitle') }}</strong>
         <span class="spacer" />
         <button class="btn-ghost btn-sm" @click="clearAll">{{ t('notifiesClear') }}</button>
-        <button class="btn-icon btn-sm" @click="open = false" aria-label="close"><X :size="15" /></button>
+        <button class="btn-icon btn-sm" :aria-label="ts('actionClose')" @click="open = false"><X :size="15" /></button>
       </div>
       <div v-if="workbench.notifications.length === 0" class="muted" style="padding:12px 8px">
         {{ t('notifiesEmpty') }}

@@ -26,6 +26,7 @@ import {
 } from '../src/lib/api.js'
 import { errorMessage } from '../src/lib/errors.js'
 import { resetFilesLimit } from '../src/lib/files-limit.js'
+import { shellCopy } from '../src/lib/copy/shell-copy.js'
 
 import WorkspaceView from '../src/views/WorkspaceView.vue'
 import TaskListView from '../src/views/TaskListView.vue'
@@ -80,6 +81,29 @@ afterEach(() => {
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
   setLang('en')
+})
+
+// Accessible names come from the copy tables like every visible label. These
+// cases run before the view suites mount anything: a language switch re-renders
+// every tree still alive, and the file's `afterEach` empties `document.body`, so
+// a tree left mounted by an earlier describe would be patched into nothing.
+describe('localised accessible names', () => {
+  it('names the channel row delete button from the shell copy in every language', async () => {
+    // The glyph carries no text, so "delete" was the only name a screen reader
+    // got — an English word inside a 13-language product.
+    listChannels.mockResolvedValue({ channels: [{ id: 'c1', name: 'Slack', kind: 'slack', enabled: true }], deliveries: {} })
+    const en = mountWith(ChannelsView)
+    await flushPromises()
+    expect(en.wrapper.find(`button[aria-label="${shellCopy.en.actionDelete}"]`).exists()).toBe(true)
+    en.wrapper.unmount()
+
+    setLang('zh')
+    const zh = mountWith(ChannelsView)
+    await flushPromises()
+    expect(zh.wrapper.find(`button[aria-label="${shellCopy.zh.actionDelete}"]`).exists()).toBe(true)
+    zh.wrapper.unmount()
+    setLang('en')
+  })
 })
 
 describe('WorkspaceView', () => {
@@ -1569,7 +1593,7 @@ describe('ChannelsView', () => {
     await flushPromises()
     listChannels.mockClear()
 
-    await wrapper.find('button[aria-label="delete"]').trigger('click')
+    await wrapper.find(`button[aria-label="${shellCopy.en.actionDelete}"]`).trigger('click')
     await flushPromises()
 
     expect(deleteChannel).toHaveBeenCalledWith('c1')
@@ -1585,7 +1609,7 @@ describe('ChannelsView', () => {
     await flushPromises()
     listChannels.mockClear()
 
-    await wrapper.find('button[aria-label="delete"]').trigger('click')
+    await wrapper.find(`button[aria-label="${shellCopy.en.actionDelete}"]`).trigger('click')
     await flushPromises()
 
     expect(listChannels).toHaveBeenCalled()
@@ -1601,7 +1625,7 @@ describe('ChannelsView', () => {
     await flushPromises()
     listChannels.mockClear()
 
-    await wrapper.find('button[aria-label="delete"]').trigger('click')
+    await wrapper.find(`button[aria-label="${shellCopy.en.actionDelete}"]`).trigger('click')
     await flushPromises()
 
     expect(listChannels).not.toHaveBeenCalled()

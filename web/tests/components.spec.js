@@ -6,6 +6,8 @@ import { useWorkbenchStore } from '../src/lib/workbench-store.js'
 import { useAuthStore } from '../src/lib/auth-store.js'
 import { setLang } from '../src/lib/use-copy.js'
 import { workspaceCopy } from '../src/lib/copy/workspace-copy.js'
+import { shellCopy } from '../src/lib/copy/shell-copy.js'
+import { DASH, formatTime } from '../src/lib/format.js'
 import { mountWith } from './helpers/vue-utils.js'
 
 // Auto-mock the API surface so no component reaches the network.
@@ -359,6 +361,29 @@ describe('TaskCard', () => {
     expect(wrapper.text()).toContain('Updated')
   })
 
+  it('prints the status stamp instead of an age read from the clock', () => {
+    // The card used to render `Date.now() - timestamp`, so the same fixture read
+    // "44358m 50s" in one run and "44359m 6s" in the next: an unreadable number
+    // and an album that can never be recaptured byte-for-byte.
+    const task = { id: 't1', status: { state: 'working', timestamp: '2026-11-11T09:00:00.000Z' } }
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-13T10:00:00Z'))
+    const early = mountWith(TaskCard, { props: { task } })
+    now.mockReturnValue(Date.parse('2026-12-14T23:59:00Z'))
+    const late = mountWith(TaskCard, { props: { task } })
+    now.mockRestore()
+
+    const stamp = (mounted) => mounted.wrapper.findAll('.chip-mono').at(-1).text()
+    expect(stamp(early)).toBe(formatTime('2026-11-11T09:00:00.000Z', 'en'))
+    expect(stamp(late)).toBe(stamp(early))
+  })
+
+  it('shows a dash when the task carries no stamp at all', () => {
+    const { wrapper } = mountWith(TaskCard, {
+      props: { task: { id: 't1', status: { state: 'working' } } },
+    })
+    expect(wrapper.findAll('.chip-mono').at(-1).text()).toBe(DASH)
+  })
+
   it('opens the trace of the task it was given', async () => {
     const { wrapper, router } = mountWith(TaskCard, {
       props: { task: { id: 't42', status: { state: 'working' } } },
@@ -380,6 +405,14 @@ describe('TaskCard', () => {
 })
 
 describe('ThemeToggle', () => {
+  it('names the glyph from the shell table rather than a hardcoded English word', async () => {
+    const { wrapper } = mountWith(ThemeToggle)
+    const button = wrapper.find('button')
+    expect(button.attributes('aria-label')).toBe(shellCopy.en.themeLabel)
+    setLang('zh')
+    await nextTick()
+    expect(button.attributes('aria-label')).toBe(shellCopy.zh.themeLabel)
+  })
   it('reads the stored theme on mount and toggles it', async () => {
     window.localStorage.setItem('agentbuddy.theme', 'dark')
     const { wrapper } = mountWith(ThemeToggle)
@@ -568,6 +601,16 @@ describe('NotificationCenter', () => {
     await wrapper.find('.notif-item').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/tasks/1')
+  })
+
+  it('names its close button from the shell table in every language', async () => {
+    const { wrapper } = mountWith(NotificationCenter)
+    await wrapper.find('.btn-icon').trigger('click')
+    const close = wrapper.findAll('button.btn-icon')[1]
+    expect(close.attributes('aria-label')).toBe(shellCopy.en.actionClose)
+    setLang('zh')
+    await nextTick()
+    expect(close.attributes('aria-label')).toBe(shellCopy.zh.actionClose)
   })
 
   it('says there is nothing yet when the panel opens empty', async () => {

@@ -23,7 +23,7 @@ describe('format', () => {
     expect(formatBytes(150 * 1024 * 1024 * 1024)).toBe('150 GB')
   })
 
-  it('formatDuration renders ms, s and m s', () => {
+  it('formatDuration renders ms, s, m s, h m and d h', () => {
     expect(formatDuration(-1)).toBe(DASH)
     expect(formatDuration('x')).toBe(DASH)
     expect(formatDuration(500)).toBe('500 ms')
@@ -32,6 +32,12 @@ describe('format', () => {
     expect(formatDuration(1500)).toBe('1.5 s')
     expect(formatDuration(60000)).toBe('1m 0s')
     expect(formatDuration(90000)).toBe('1m 30s')
+    // An hour, a day and a month each get their own tier: the minutes-only
+    // ceiling is what printed "44358m 50s" for a month-old stamp.
+    expect(formatDuration(3600 * 1000)).toBe('1h 0m')
+    expect(formatDuration(2 * 3600 * 1000 + 30 * 60 * 1000)).toBe('2h 30m')
+    expect(formatDuration(86400 * 1000)).toBe('1d 0h')
+    expect(formatDuration(30 * 86400 * 1000 + 19 * 3600 * 1000)).toBe('30d 19h')
   })
 
   it('formatTime and formatShortTime fall back to a dash', () => {

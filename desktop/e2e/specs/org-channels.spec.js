@@ -188,6 +188,56 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
     })
   })
 
+  it('keeps the 44px hit target when the drawing comes back from 3D', async () => {
+    await step(wd, 'org-topology-hit-3d', async () => {
+      await openTopology()
+      // Narrow the stage while the canvas owns it. At roughly 0.4 scale a
+      // 30-user-unit floor is ~24 CSS px, so a flat drawing that comes back
+      // without being measured is visible instead of hiding behind a wide window.
+      await wd.execute(`
+        const stage = document.querySelector('.topo-stage');
+        stage.style.maxWidth = '520px';
+        return true;
+      `)
+      try {
+        await wd.click((await wd.findAll(CSS, '[data-group="mode"] button'))[1])
+        // WebKitGTK may refuse WebGL outright; either answer is the contract.
+        await waitFor(
+          async () => Boolean(await tryFind(wd, CSS, '.topo-canvas')) || (await pageText(wd)).includes(t('topology', 'fallback2d')),
+          'the 3D canvas or its fallback note',
+          info.timeoutMs,
+        )
+        // A layout change made while the SVG is not in the document: the canvas
+        // has nothing to measure and the old flat drawing is gone.
+        await wd.click((await wd.findAll(CSS, '[data-group="scope"] button'))[1])
+        await wd.click((await wd.findAll(CSS, '[data-group="mode"] button'))[0])
+        await waitForElement(wd, CSS, '.topo-svg', info.timeoutMs)
+
+        const sized = await wd.execute(`
+          const svg = document.querySelector('.topo-svg');
+          return svg ? svg.getBoundingClientRect().width : 0;
+        `)
+        // Guard the guard: a stage that never narrowed cannot show a stale scale.
+        expect(sized, 'the stage did not narrow, so this case saw nothing').toBeLessThan(700)
+
+        const hits = await wd.execute(`
+          return Array.from(document.querySelectorAll('.topo-hit'))
+            .map((el) => el.getBoundingClientRect())
+            .map((r) => ({ w: r.width, h: r.height }));
+        `)
+        expect(hits.length).toBeGreaterThan(0)
+        const tooSmall = hits.filter((r) => r.w < 43 || r.h < 43)
+        expect(tooSmall, `${tooSmall.length}/${hits.length} hit discs fell below 44px after the 3D round trip`).toHaveLength(0)
+      } finally {
+        await wd.execute(`
+          const stage = document.querySelector('.topo-stage');
+          if (stage) stage.style.maxWidth = '';
+          return true;
+        `).catch(() => {})
+      }
+    })
+  })
+
   it('lists channels and creates one through the form dialog', async () => {
     await step(wd, 'channel-create', async () => {
       await openChannels()

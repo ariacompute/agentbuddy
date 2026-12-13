@@ -119,10 +119,10 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1198** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（15560 条语句、3082 个分支、629 个函数、15560 行；
-  并行跑时 V8 的分支总数会在 3082–3083 间浮动，语句/函数/行固定，基线取 `--no-file-parallelism`
-  那次）；
+  `text-summary` + `text`，不写报告目录），当前基线（44 个 spec、**1204** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（15599 条语句、3087 个分支、629 个函数、15599 行；
+  并行跑时 V8 的分支总数会在 3086–3087 间浮动（本轮串行 3087、并行 3086），语句/函数/行固定，
+  基线取 `--no-file-parallelism` 那次）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -174,8 +174,9 @@ desktop/
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
   `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **503** 用例、
-  **3682** 语句、**1362** 分支、**263** 函数），`bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。
+  **3684** 语句、**1362–1363** 分支、**263** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。分支总数**不能钉单值**：同一台机器、同一条命令连测 6 次
+  得到 1 次 1362、5 次 1363，与 `--no-file-parallelism` 无关（web 侧同理，见上），文档只写区间。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
   `fetch`·`spawn` 在进程内测，`e2e/vitest.config.js` 仍 `coverage.enabled = false`——那里量的
@@ -198,7 +199,7 @@ desktop/
   Xvfb、`tauri-driver` 与 WebKitWebDriver 都在同一组里，只杀脚本会让它们存活并占住 4445。
   teardown 用 `releasePort(4445, { reap })` 显式确认端口已释放，结果写 `run.json` 的
   `nativeDriverPortReleased`；仍被占用只告警，不让清场失败掩盖用例结果。
-- **桌面 E2E 只有 Linux 权威**：`desktop/e2e` 的 14 个桌面 spec 都写 `describe.skipIf(info.skipped)`，
+- **桌面 E2E 只有 Linux 权威**：`desktop/e2e` 的 16 个桌面 spec 都写 `describe.skipIf(info.skipped)`，
   于是「preflight 失败 → 全跳过」与「全绿」在退出码上无从区分。规则是：Linux（WebKitGTK + xvfb）
   跑出的结果是**权威**；其他平台默认跳过并给出 `E2E_ALLOW_BEST_EFFORT=1` 的开启方式，显式开启后
   `run.json` 记 `authoritative: false`（advisory）；CI 的 e2e job 带 `E2E_REQUIRE_DESKTOP=1`，
@@ -223,6 +224,13 @@ desktop/
   `counts` / `health` 与 kind 过滤无关；`q` 只匹配 `id` / `name` / `description` / `endpoint` /
   `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。fixtures 与端点的偏差会让旅程在假数据上通过，
   而真实服务端一接就空白——traces 的 `name` 就是这样空过一轮的。
+- **截图必须拍「证明了是自己那一屏」的屏**：`specs/screenshots.spec.js` 在每次落快门前断言两件事——
+  顶栏标题等于该路由在侧栏里的文案（`driver/selectors.mjs` 的 `NAV` 表，13 语同源），详情页
+  （`/threads/:id`、`/tasks/:id`）必须出现自己的正文（`.thread`、`.task-page .timeline`）而不是
+  「找不到」那条分支。**详情页 id 只能从服务端读**，读不到就抛错记失败，绝不用 `|| 'task-2'` 这类
+  兜底——四轮「图册里是错误页」的病因正是它，症状修好、病因不修的写法不要再用；
+  `desktop/tests/e2e-spec-hygiene.spec.js` 静态拦 `|| 'task-…'` 形态。另外图册**不承诺逐字节一致**
+  （抗锯齿相位、字体渲染），只承诺内容与产品一致。
 - **测试不得留下全局状态**：任何 spec / 用例结束时必须复原它改过的东西——文件与目录、语言与主题、
   配置与环境变量、stub fixtures、WebView 路由与滚动位置、真实服务端写入的行。stub 用
   `POST /__e2e/reset` / `afterEach` 清理，live 用唯一 id 并在 `afterAll` 删除，失败路径也要清。

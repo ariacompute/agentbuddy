@@ -347,6 +347,14 @@ watch(mode, async (next) => {
     // disposing what is already on screen.
     mountToken += 1
     disposeScene()
+    // The SVG was not in the document while the canvas was, so every
+    // measurement taken in that window stored 1 — and a layout that changed
+    // behind the canvas never reached the flat drawing either. Re-measuring the
+    // SVG that just came back is the one call the hit disc needs: without it
+    // the radius stays at its 30-unit floor and drops below 44px as soon as the
+    // stage is painted at less than 0.73 scale.
+    await nextTick()
+    measureViewScale()
   }
 })
 

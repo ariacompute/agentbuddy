@@ -467,23 +467,33 @@ describe('TopologyPanel', () => {
     wrapper.unmount()
   })
 
-  it('re-measures only where there is an SVG to measure', async () => {
+  it('re-measures the flat drawing when it comes back from 3D', async () => {
     const gate = gateThree()
     captureFrames()
+    // Half scale everywhere: 600 CSS px over the 1200-unit viewBox.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 600, height: 400, top: 0, left: 0, right: 600, bottom: 400, x: 0, y: 0 })
     const { wrapper } = await mountPanel()
+    expect(Number(wrapper.find('.topo-hit').attributes('r'))).toBe(44)
+
     await wrapper.findAll('[data-group="mode"] button')[1].trigger('click')
     await flushPromises()
     expect(wrapper.find('.topo-svg').exists()).toBe(false)
-    // A resize in 3D lands with no SVG to measure; it must not throw or keep a
-    // stale scale for the flat view that comes back.
+    // A resize in 3D lands with no SVG to measure: it must not throw, and the
+    // scale it cannot see stays at 1 rather than keeping a lucky old value.
     window.dispatchEvent(new Event('resize'))
     await nextTick()
+
     await wrapper.findAll('[data-group="mode"] button')[0].trigger('click')
     await flushPromises()
-    expect(wrapper.find('.topo-hit').exists()).toBe(true)
+    await nextTick()
+    // The SVG is back and has to be measured again. Without that one call the
+    // disc keeps its 30-unit floor, which is 15 CSS px of radius at this scale.
+    expect(Number(wrapper.find('.topo-hit').attributes('r'))).toBe(44)
     wrapper.unmount()
     await gate.release()
     await flushPromises()
+    rect.mockRestore()
   })
 
   it('ignores a poll that arrives while the previous one is still running', async () => {

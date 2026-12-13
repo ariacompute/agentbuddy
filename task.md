@@ -2999,9 +2999,94 @@ data?.chunks || []`，两种形状都吃。
 | `cd web && bun run build` | 通过；主包 707.74 kB（gzip 267.44，知识库翻页带来的增量）、three 分块 753.47 kB、CSS 41.97 kB |
 | `E2E_CONTRACT_ONLY=1 vitest run --config e2e/vitest.config.js` | **16 passed / 127 skipped**（stub 契约 + 跨仓库契约全绿） |
 | 桌面 E2E（真 WebView） | **16 spec / 143 用例全绿**，连跑两次（169.4s / 183.7s），`run.json` 记 `status: finished`、`nativeDriverPortReleased: true`。前提是把 proxy 变量从环境里摘掉：`env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy make e2e`（带着代理时 tauri-driver 连不上自己的 driver，只会在 `events.jsonl` 留 `setup-failed`）。本次真跑了 v6 P2-1 的命中圈与 v6 P3-3 的缩放换算 |
-| 截图重拍 | `screenshots.spec.js` 单跑 30.7s / 31.7s 两次重拍 16 屏 × 中英 **32 张**，两次产物逐字节一致。重拍时补 `LIBGL_ALWAYS_SOFTWARE=1`：这台 WSL 没有可用 `/dev/dri`，走加速合成时圆角按钮被画成「矩形 + 对角接缝」（Refresh、语言下拉、选中的导航项上都有淡淡的 X，输入框四角有方缺口），改用软件 GL 后干净。反例：`WEBKIT_DISABLE_COMPOSITING_MODE=1` 每张慢十倍，撞 60s 用例超时；把 `LIBGL_ALWAYS_SOFTWARE=1` 带到整轮 `make e2e` 上则 WebView 在 connect.spec 处崩掉（`invalid session id … session deleted because of page crash or hang`），44 条连坐失败，所以软件 GL 只用于截图单跑。三条环境坑写进了 `desktop/e2e/README.md` 的故障排查 |
+| 截图重拍 | `screenshots.spec.js` 单跑 30.7s / 31.7s 两次重拍 16 屏 × 中英 **32 张**，两次产物逐字节一致。**v9 复核：这条不成立**——两轮只有 2–3/32 相同，差异来自任务卡 `Updated` chip 的实时年龄（`46136m 24s` → `46138m 45s`）与抗锯齿相位；M70 P3-2 已把该 chip 改成绝对时间戳。重拍时补 `LIBGL_ALWAYS_SOFTWARE=1`：这台 WSL 没有可用 `/dev/dri`，走加速合成时圆角按钮被画成「矩形 + 对角接缝」（Refresh、语言下拉、选中的导航项上都有淡淡的 X，输入框四角有方缺口），改用软件 GL 后干净。反例：`WEBKIT_DISABLE_COMPOSITING_MODE=1` 每张慢十倍，撞 60s 用例超时；把 `LIBGL_ALWAYS_SOFTWARE=1` 带到整轮 `make e2e` 上则 WebView 在 connect.spec 处崩掉（`invalid session id … session deleted because of page crash or hang`），44 条连坐失败，所以软件 GL 只用于截图单跑。三条环境坑写进了 `desktop/e2e/README.md` 的故障排查 |
 | `cargo test` | 289 passed / 2 failed；失败两条是 `unreachable` vs `timeout` 的环境差异（本机 WSL 把不可达目标路由成超时），Rust 侧本轮零改动 |
 
 - 已提交：`b319627 fix(chore): close the v7 assessment's six findings and the v6 leftovers`（代码、
   测试与文档）。截图 `screenshots/{en,zh}/*.png` 共 32 张在本轮由 `screenshots.spec.js` 重拍，
-  已暂存但未提交。
+  已提交：`87608f2 chore(screenshots): recapture the 32 screens and record the E2E run`。
+
+## M68 — 截图图册按真实数据重拍，三条环境坑写进文档（补记，2026-12-13，`87608f2`）
+
+### 1. 要求
+
+v6 P3-1 遗留四轮：图册 05 是空列表、06 是「该任务不存在」错误页、07 是旧占位符。要求按真实数据重拍
+16 屏 × 中英共 32 张。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| 32 张图 | `screenshots.spec.js` 在 WSL 上跑通并重拍：05 是 4 张有内容的任务卡（Working / Waiting for you / Done / Failed），06 是带 `submitted→working→completed→input-required` 状态轨与 Trace span 的任务详情，07 是当前目录页且搜索框已是新版文案。 |
+| 环境坑一 | 无 GPU 主机截屏要加 `LIBGL_ALWAYS_SOFTWARE=1`，否则 WebKitGTK 加速合成把圆角画成「矩形 + 对角接缝」。 |
+| 环境坑二 | 该变量**不能**带到整轮 `make e2e`：WebView 会在 `connect.spec` 崩掉，44 条连坐失败。软件 GL 只用于截图单跑。 |
+| 环境坑三 | shell 里导出 `HTTP(S)_PROXY` / `ALL_PROXY` 会让 tauri-driver 回连自己的 driver 也走代理（`tcp connect error … Connection refused` → `setup-failed`）；WSL 下 New Session 120s 超时的真凶就是这个。 |
+
+### 3. 校验（v9 评估 §2 实测，补记时的权威证据）
+
+- 32 张图逐张审阅：05 / 06 / 07 三张与产品一致，中英双语均正确本地化；像素统计 ink% 1.29–3.16，无空白页。
+- 桌面 E2E ×3：**143/143 全绿**（138.82s / 134.40s / 137.18s）。
+- **产物不逐字节一致**：三轮对比只有 3/32、2/32 相同。差异来自任务卡的相对年龄 chip（`46136m 24s`
+  → `46138m 45s`）与抗锯齿相位差，**图册在原理上不可复现**（M70 的 P3-1/P3-2 已修掉年龄这一项）。
+
+## M69 — 客户端错误码表镜像 agenthub 的 knowledge 码（补记，2026-12-13，`c4e90ea`）
+
+### 1. 要求
+
+agenthub `4f74505` 新增 `knowledge_not_found` / `knowledge_invalid` 两个机器码，客户端必须能本地化。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| 码表 | `web/src/lib/errors.js` 的 `CODE_KEYS` 131 → **133**，补 `knowledgeNotFound` / `knowledgeInvalid`。 |
+| 13 语 | `web/src/lib/copy/errors-copy.js` 13 个语言块各补两条（中文「知识片段不存在」/「知识片段不合法」）。 |
+| 断言 | `web/tests/errors.spec.js` 加两条码表 ↔ 文案断言；`AGENTS.md` 的码表基线改成 133。 |
+
+### 3. 校验（v9 评估 §5 的跨仓镜像审计）
+
+- 从 agenthub `origin/main` 源码抽出线上错误码 131 条，与客户端 133 条求差：共享 131，客户端多出的正好是
+  文档写明的两个兼容别名 `service_unavailable` / `thread_not_found`，**服务端有而客户端无法本地化的码 = 0**。
+- web 覆盖率仍四项 100%（本轮语句数因这两个码 +2）。
+
+## M70 — 完整度评估 v9「4. 本轮发现」P2-1 / P3-1…P3-8 收口 + 截图 spec 根因（2026-12-13）
+
+### 1. 要求
+
+按 v9 评估 §4 修复 P2-1（顶栏标题回落）与 P3-1…P3-8，并修掉「沿用未闭合」里截图 spec 的**根因**：
+`firstId(res,'tasks') || 'task-2'` 兜底 + 「不做任何断言、失败只记日志跳过」——症状（坏图）已在
+`87608f2` 修好，但换一台没有任务的服务器重拍，图册会再次出现错误页。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P2-1 | `web/src/components/Topbar.vue` 标题映射补 `abilities: t('navAbilities')` 与 `files: to('navFiles')`（两个文案键早就在 `shell` / `ops` 表里）。`web/tests/router.spec.js` 新增「顶栏标题 == 侧栏文案」用例：遍历**真路由表**的 15 个名字逐个导航断言，并断言路由表本身与期望表一致——以后新增一屏忘了加标题会直接红。 |
+| P3-1 | `web/src/lib/format.js` 的 `formatDuration` 补 `h`/`d` 档（`2h 30m` / `30d 19h`）。任务卡的年龄 chip 不再用它（见 P3-2），但组织页的预算时长仍是这个格式器，24h 预算不再显示成 `1440m 0s`。 |
+| P3-2 | `web/src/components/TaskCard.vue` 的 `Updated` 改成**直接渲染状态时间戳**（`formatTime`，按当前语言格式化）。旧写法 `Date.now() - timestamp` 每次绘制都读一次时钟：同一份 fixture 两轮跑出 `46136m 24s` / `46138m 45s`，图册在原理上不可复现。改完 `05_Tasks` / `06_Task` 的内容只取决于桩数据（钉死 `2026-11-11T09:00:00Z`）。`task.md` M67/M68 里「两次产物逐字节一致」的记账同时改成如实描述。 |
+| P3-3 | `AGENTS.md` 的 web 覆盖率基线改成实测：**15599** 语句 / **3087** 分支（并行 3086–3087）/ **629** 函数 / 15599 行、44 spec / **1204** 用例。 |
+| P3-4 | desktop 分支基线改成区间 **1362–1363**，并写明「同一条命令连测 6 次得 1×1362 / 5×1363，与 `--no-file-parallelism` 无关」。 |
+| P3-5 | `web/src/components/TopologyPanel.vue` 的 `watch(mode)` 在切回 `2d` 时 `await nextTick()` 后补一次 `measureViewScale()`：3D 期间 SVG 被 `v-else-if` 卸载，那段时间的测量只会记下 1，`watch(layout)` 又不响应 mode 切换，命中半径于是退回 30 用户单位。用例 `re-measures the flat drawing when it comes back from 3D` 用 0.5 缩放钉住 r=44。 |
+| P3-6 | `task.md` M67 结尾的「截图…已暂存但未提交」改成「已提交：`87608f2`」。 |
+| P3-7 | 补记 M68（截图重拍 + 三条环境坑）与 M69（knowledge 码表镜像），并写进 `releasenotes.md` / `releasenotes_cn.md`；本条 M70 同样入账。 |
+| P3-8 | 三处硬编码英文可访问名换成文案表：`ChannelsView.vue` → `ts('actionDelete')`、`NotificationCenter.vue` → `ts('actionClose')`、`ThemeToggle.vue` → `t('themeLabel')`。`desktop/e2e/driver/helpers.mjs` 的 `toggleTheme()` 原本写死 `aria-label="Theme"`，在法语界面下必然超时——改成按当前 `<html lang>` 解析（这正是本轮 E2E 抓出的真实回归）。 |
+| 截图根因 | `desktop/e2e/specs/screenshots.spec.js`：① 详情页 id **只从服务端读**，读不到就抛错记失败，不再有 `\|\| 'task-2'`；② 每张图落下前断言顶栏标题等于该路由的侧栏文案（复用 `driver/selectors.mjs` 的 `NAV` 表，中英两语 16 屏全覆盖）；③ `/threads/:id` 必须出现 `.thread`、`/tasks/:id` 必须出现 `.task-page .timeline`，即「不是那条『找不到』分支」；④ 失败摘要带上 `step()` 的错误原文。`desktop/tests/e2e-spec-hygiene.spec.js` 新增静态守卫：spec 里出现 `\|\| 'task-…'` 这类自造 id 直接红。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && vitest run` | 44 spec / **1204** 用例全绿 |
+| `vitest run --coverage --no-file-parallelism` | exit 0；四项 **100%**（15599 / 3087 / 629 / 15599） |
+| `vitest run --coverage`（并行） | exit 0；分支 **3086**，其余不变——区间写法有据 |
+| `cd web && bun run build` | 通过；主包 709.43 kB（gzip 267.85）、three 分块 753.47 kB |
+| `cd desktop && vitest run --coverage` | 26 spec / **503** 用例；四项 **100%**（3684 / 1362 / 263 / 3684） |
+| `cargo build --features e2e-isolation` | 通过（20.21s，Rust 侧本轮零改动） |
+| **桌面 E2E（Linux 权威）** | **16 spec / 144 用例全绿**，149.83s；`run.json` 记 `status: finished`、`nativeDriverPortReleased: true`。新增的 `keeps the 44px hit target when the drawing comes back from 3D` 通过（把舞台收窄到 520px → 改 scope → 回 2D，命中圈仍 ≥44px）；`screenshots.spec.js` 的 16 屏 × 中英标题/正文断言全绿 |
+| E2E 卫生 | 跑完 4445 端口已释放、无 WebKitWebDriver / tauri-driver / Xvfb / AgentBuddy 残留；`screenshots/` 已 `git checkout --` 还原（本轮 E2E 会重拍，见下条） |
+
+- **图册需在下一次发版重拍**：本轮改动让 `05_Tasks` / `06_Task` 的 `Updated` 变成绝对时间、
+  `08_Abilities` / `14_Files` 的顶栏变成正确页名，已提交的 32 张图仍是旧内容。重拍必须在
+  `LIBGL_ALWAYS_SOFTWARE=1` 下单独跑（否则圆角出「矩形 + 对角接缝」，本轮验证性重拍里就能看到），
+  且顺序是**先打标签再重拍**，让左下角版本戳跟上。
+- 未闭合（沿用）：F17.7 Windows 清场路径零执行。

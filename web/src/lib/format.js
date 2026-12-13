@@ -28,15 +28,29 @@ export function formatBytes(value) {
   return `${size.toFixed(size >= 100 ? 0 : 1)} ${units[unit]}`
 }
 
+// A span is milliseconds and a budget may be a day, so every magnitude has its
+// own tier. The old top tier was minutes, which turned a month-old stamp into
+// "44358m 50s" and a 24h budget into "1440m 0s" — a number the reader has to
+// divide in their head to learn nothing useful.
 export function formatDuration(value) {
   const n = Number(value)
   if (!Number.isFinite(n) || n < 0) return DASH
   if (n < 1000) return `${Math.round(n)} ms`
   const seconds = n / 1000
   if (seconds < 60) return `${seconds.toFixed(1)} s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = Math.round(seconds % 60)
-  return `${minutes}m ${rest}s`
+  if (seconds < 3600) {
+    const minutes = Math.floor(seconds / 60)
+    const rest = Math.round(seconds % 60)
+    return `${minutes}m ${rest}s`
+  }
+  if (seconds < 86400) {
+    const hours = Math.floor(seconds / 3600)
+    const rest = Math.round((seconds % 3600) / 60)
+    return `${hours}h ${rest}m`
+  }
+  const days = Math.floor(seconds / 86400)
+  const rest = Math.round((seconds % 86400) / 3600)
+  return `${days}d ${rest}h`
 }
 
 /** Renders an RFC 3339 stamp in the viewer's locale, or an em dash. */

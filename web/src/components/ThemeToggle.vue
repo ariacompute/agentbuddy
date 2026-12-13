@@ -2,6 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { Sun, Moon } from 'lucide-vue-next'
 import { pushShellConfig } from '../lib/shell-config.js'
+import { useCopy } from '../lib/use-copy.js'
+
+// The glyph carries no text, so the accessible name is the only label there is:
+// it has to come from the same 13-language table the rest of the shell uses.
+const { t } = useCopy('shell')
 
 const KEY = 'agentbuddy.theme'
 const isLight = ref(false)
@@ -34,7 +39,7 @@ onMounted(read)
 </script>
 
 <template>
-  <button class="btn-icon" :aria-label="'Theme'" @click="toggle">
+  <button class="btn-icon" :aria-label="t('themeLabel')" @click="toggle">
     <component :is="isLight ? Moon : Sun" :size="17" />
   </button>
 </template>
