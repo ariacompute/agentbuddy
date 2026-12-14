@@ -34,8 +34,19 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
       // its catalogue rail is legitimately empty; only the stub seeds cards.
       expect(await tryFind(wd, CSS, '.catalog-rail')).toBeTruthy()
       if (info.backend === 'stub') {
-        expect((await wd.findAll(CSS, '.catalog-card')).length).toBeGreaterThan(0)
-        expect((await wd.findAll(CSS, '.lease-card')).length).toBe(1)
+        // The rail paints before the provider cards arrive, so reading the
+        // card count now can assert the previous screen. Wait for the cards
+        // themselves — the effect, not the container's existence.
+        const cards = await waitFor(async () => {
+          const found = await wd.findAll(CSS, '.catalog-card')
+          return found.length > 0 ? found : null
+        }, 'provider catalogue cards', info.timeoutMs)
+        expect(cards.length).toBeGreaterThan(0)
+        const leases = await waitFor(async () => {
+          const found = await wd.findAll(CSS, '.lease-card')
+          return found.length === 1 ? found : null
+        }, 'one lease card', info.timeoutMs)
+        expect(leases.length).toBe(1)
       }
     })
   })

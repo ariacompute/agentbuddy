@@ -438,8 +438,10 @@ export const getResourceDistribution = (id) => get(`/api/resources/${id}/distrib
  * (a directory inside agenthub's container, or a URL this client cannot read).
  * The server answers `{ resource_id, name, version, title, content, bytes,
  * sha256 }`, so the screen can show the procedure an agent would follow instead
- * of a path string. A 404 means the record has no readable manual — or the
- * server predates the route — not that the skill is broken.
+ * of a path string. A 404 means the record has no readable manual, whether the
+ * body carries agenthub's JSON envelope or a proxy's plain text: callers read
+ * `ApiError.status`. A server predating the route does not answer 404 at all —
+ * its catch-all serves the SPA index with 200, which reads as an empty manual.
  */
 export const getResourceManual = (id) => get(`/api/resources/${id}/manual`)
 

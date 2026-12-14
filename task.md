@@ -3090,3 +3090,38 @@ agenthub `4f74505` 新增 `knowledge_not_found` / `knowledge_invalid` 两个机�
   `LIBGL_ALWAYS_SOFTWARE=1` 下单独跑（否则圆角出「矩形 + 对角接缝」，本轮验证性重拍里就能看到），
   且顺序是**先打标签再重拍**，让左下角版本戳跟上。
 - 未闭合（沿用）：F17.7 Windows 清场路径零执行。
+
+## M71 — 完整度评估 v11「4. 本轮发现」全项收口（2026-12-14）
+
+### 1. 要求
+
+按 v11 评估 §4 修复 P2-1、P2-2、新增 P3-1…P3-3，并闭合「沿用未闭合」里的 P3-4、P3-5；
+F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P2-1 | `SkillManualPanel.vue` 的「无手册」判定改成 `e?.status === 404 \|\| e?.code === 'not_found'`：`api.js` 的 `ApiError` 本来就把 HTTP 状态带在 `.status` 上，代理的裸文本 / 无 `code` 的 JSON 404 从此不再把「404」印到界面。`errors.js` 再把纯数字码视为「不是机器码」返回空串，让调用方走自己的兜底文案。补 404 无信封组件用例、`errorMessage('404')` 用例、`ApiError.status` 用例。`api.js` 的 JSDoc、`releasenotes.md` / `releasenotes_cn.md` 那段「老服务端也算 404」改成与 `staticOrIndex` 一致的说法：老服务端回 200 + index.html，面板看到的是「手册为空」。 |
+| P2-2 | `computers-schedules.spec.js` 在 `.catalog-rail` 存在之后，再用 `waitFor` 轮询 `.catalog-card` 数量 > 0 与 `.lease-card` 数量 == 1 才断言——等卡片铺开这个效果，不再等导轨存在就读数。 |
+| P3-1 | 按评估给的发布顺序重拍 32 张图：`web/dist` 重建 → `cargo build --features e2e-isolation` 重新嵌入 → `LIBGL_ALWAYS_SOFTWARE=1` 单跑 `screenshots.spec.js`。已逐张核对 `en/08_Abilities.png` 顶栏是「Abilities」、`en/05_Tasks.png` 任务卡是 `Nov 11, 2026, 5:00 PM`，不再与发布代码矛盾。28 张 PNG 内容变化、4 张逐字节相同。左下角版本戳仍是构建时的 `v1.11.0 4cc3589`；正式发版若改标签需先更新版本戳再重建。 |
+| P3-2 | `task.md` 补 M71，把技能手册功能与本轮七项修复一起入账。 |
+| P3-3 | `AGENTS.md` 的覆盖率基线改成区间：web 分支 3127–3128（本轮并行 / 串行实测均 3128）、desktop 分支 1370–1371（本机 1370）；用例数同步到 web 1236 / desktop 507，并写明门禁只钉四项 100%，不再钉会漂移的单值。 |
+| P3-4 | `format.js` 先把毫秒取整到整秒再分档，不再对每一档的余数单独取整；86 个畸形串（`1m 60s` / `1h 60m` / `1d 24h`）消失。边界用例钉住 59_999ms → `1m 0s`、3_599_500ms → `1h 0m`、86_399_500ms → `1d 0h`。 |
+| P3-5 | `screenshots.spec.js` 的 `titleOf` 查不到 NAV 直接抛错，`waitForScreen` 无条件断言顶栏标题（去掉 `if (title)` 守卫）；`e2e-spec-hygiene.spec.js` 加静态守卫，防止把静默跳过再写回来。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && vitest run`（Node 22.24） | **45 spec / 1236 用例全绿** |
+| `vitest run --coverage --no-file-parallelism` / 并行 | exit 0；四项 **100%**（15825 / 3128 / 631 / 15825），两次分支数一致 |
+| `cd web && vite build` | 通过；主 JS 714.16 kB（gzip 269.44）、CSS 42.30 kB、three 753.47 kB |
+| `cd desktop && vitest run --coverage` | **26 spec / 507 用例全绿**；四项 **100%**（3715 / 1370 / 263 / 3715） |
+| `cargo build --features e2e-isolation` | 通过（14.34s，Rust 侧零改动，仅重嵌 `web/dist`） |
+| 时长审计 | 0…200,000,000ms 每 137ms 取样，`1m 60s` / `60m` / `24h` 形态 **0 个** |
+| `screenshots.spec.js` 单跑 | 1 spec / 1 case 全绿（32.25s），32 张图重拍；`08_Abilities` 顶栏与 `05_Tasks` 时间戳已人工核对 |
+| 桌面 E2E ×3（真 WebView，临时截图目录） | **146/146 ✅、146/146 ✅、140/146 ❌**。第 3 轮 6 条红全在 `tasks.spec.js`：清任务对话框关闭超时后同一批点击连坐超时；`computers-overview`（P2-2 那条）三轮都绿。单独连跑 `tasks` spec **8/8 ×2** 全绿，属满负载下的另一处时序噪音，不是本次改动引入，也未闭合。 |
+| E2E 卫生 | 三轮结束 `nativeDriverPortReleased: true`、4445 已释放；临时截图写到 `/tmp/ab-e2e-shots`，仓库 `screenshots/` 保持本轮重拍的 32 张。 |
+
+- 提交 / 标签：本轮只落工作树改动，尚未提交或打标签；按评估的发布清单，需先提交 32 张图与代码，再打下一个标签。

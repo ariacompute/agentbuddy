@@ -67,9 +67,12 @@ async function toggle() {
     if (token === request) manual.value = loaded
   } catch (e) {
     if (token !== request) return
-    // A 404 is the ordinary "nothing behind this record" answer, including an
-    // older agenthub that predates the route; anything else names its own code.
-    error.value = e?.code === 'not_found' ? t('manualMissing') : errorMessage(e?.code) || t('manualUnavailable')
+    // A 404 is the ordinary "nothing behind this record" answer whether it
+    // carries agenthub's JSON envelope or a proxy's plain body: ApiError keeps
+    // the HTTP status even when the body had no machine code to read.
+    error.value = (e?.status === 404 || e?.code === 'not_found')
+      ? t('manualMissing')
+      : errorMessage(e?.code) || t('manualUnavailable')
   } finally {
     if (token === request) loading.value = false
   }

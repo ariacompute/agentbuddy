@@ -36,21 +36,18 @@ export function formatDuration(value) {
   const n = Number(value)
   if (!Number.isFinite(n) || n < 0) return DASH
   if (n < 1000) return `${Math.round(n)} ms`
-  const seconds = n / 1000
-  if (seconds < 60) return `${seconds.toFixed(1)} s`
+  // Round once, to whole seconds, before splitting the value into tiers.
+  // Rounding each remainder separately printed 1m 60s / 23h 60m / 1d 24h
+  // whenever a fractional value crossed a unit boundary.
+  const seconds = Math.round(n / 1000)
+  if (seconds < 60) return `${(n / 1000).toFixed(1)} s`
   if (seconds < 3600) {
-    const minutes = Math.floor(seconds / 60)
-    const rest = Math.round(seconds % 60)
-    return `${minutes}m ${rest}s`
+    return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
   }
   if (seconds < 86400) {
-    const hours = Math.floor(seconds / 3600)
-    const rest = Math.round((seconds % 3600) / 60)
-    return `${hours}h ${rest}m`
+    return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
   }
-  const days = Math.floor(seconds / 86400)
-  const rest = Math.round((seconds % 86400) / 3600)
-  return `${days}d ${rest}h`
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`
 }
 
 /** Renders an RFC 3339 stamp in the viewer's locale, or an em dash. */

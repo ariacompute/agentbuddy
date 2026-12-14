@@ -164,6 +164,16 @@ describe('api client', () => {
     await expect(request('/api/x')).rejects.toMatchObject({ code: '500' })
   })
 
+  it('keeps the status of a non-JSON 404 so callers can read it', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => { throw new Error('bad') },
+      text: async () => 'not found',
+    })
+    await expect(request('/api/x')).rejects.toMatchObject({ code: '404', status: 404 })
+  })
+
   it('returns null when a successful response is not JSON', async () => {
     // A proxy or a static-file fallback can answer 200 with HTML; treating that as
     // an object would push `undefined.x` errors into every caller.

@@ -89,15 +89,20 @@ async function resolveRoute(wd, route) {
   return route
 }
 
-// The title the topbar must show, read from the same copy the sidebar uses so a
-// missing map entry cannot pass: `abilities` and `files` fell back to "Workbench"
-// and the album below shipped that mistake.
+// The title the topbar must show, read from the same copy the sidebar uses. A
+// missing map entry throws in titleOf instead of skipping the assertion:
+// `abilities` and `files` once fell back to "Workbench" and the album shipped
+// that mistake.
 const DETAIL_OF = { '/threads/:id': '/threads', '/tasks/:id': '/tasks' }
 
 function titleOf(route, lang) {
   const nav = DETAIL_OF[route] || route
   const entry = NAV.find(([, , path]) => path === nav)
-  return entry ? t(entry[0], entry[1], lang) : null
+  // A route without a NAV entry used to return null, and a truthiness guard
+  // then skipped its screenshot assertion without a word. The contract is the
+  // opposite: no mapping means the shot must fail, not pass quietly.
+  if (!entry) throw new Error(`no NAV title for screenshot route ${route} (looked up ${nav})`)
+  return t(entry[0], entry[1], lang)
 }
 
 // The screen's own body, for the two routes whose failure mode is a nearly empty
@@ -109,8 +114,7 @@ async function waitForScreen(wd, route, lang) {
     await waitForElement(wd, CSS, 'input[type="email"]', info.timeoutMs)
   } else {
     await waitForElement(wd, CSS, '.shell', info.timeoutMs)
-    const title = titleOf(route, lang)
-    if (title) await waitForSelectorText(wd, CSS, '.topbar .title', title, info.timeoutMs)
+    await waitForSelectorText(wd, CSS, '.topbar .title', titleOf(route, lang), info.timeoutMs)
     const body = BODY[route]
     if (body) await waitForElement(wd, CSS, body, info.timeoutMs)
   }

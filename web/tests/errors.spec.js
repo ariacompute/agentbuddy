@@ -15,6 +15,14 @@ describe('errors', () => {
     expect(errorMessage('')).toBe('')
   })
 
+  it('never presents a bare HTTP status as a localised message', () => {
+    // api.js uses String(res.status) as the code when an error body is not
+    // JSON. It is a transport fact, not a server code: callers fall back to
+    // their own copy instead of leaking "404" onto the screen.
+    expect(errorMessage('404')).toBe('')
+    expect(errorMessage(500)).toBe('')
+  })
+
   it('every registered code maps to an English copy key', () => {
     expect(errorsCopy.en).toBeTruthy()
     const enKeys = new Set(Object.keys(errorsCopy.en))

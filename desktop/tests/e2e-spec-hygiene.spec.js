@@ -53,7 +53,16 @@ function readSpecs() {
     .map((name) => ({ name, source: readFileSync(join(SPECS, name), 'utf8') }))
 }
 
+const SCREENSHOTS_SPEC = join(__dirname, '..', 'e2e', 'specs', 'screenshots.spec.js')
+
 describe('E2E spec source hygiene', () => {
+  it('fails a screenshot route with no NAV title instead of skipping its assertion', () => {
+    const source = readFileSync(SCREENSHOTS_SPEC, 'utf8')
+    expect(source).toContain('if (!entry) throw new Error')
+    expect(source).toContain("waitForSelectorText(wd, CSS, '.topbar .title', titleOf(route, lang)")
+    expect(source).not.toContain('if (title)')
+  })
+
   it('never reads text from an element that was only waited into existence', () => {
     expect(scan(readSpecs())).toEqual([])
   })

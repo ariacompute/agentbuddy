@@ -187,6 +187,10 @@ export const CODE_KEYS = {
 /** Returns the localised message for a machine readable code. */
 export function errorMessage(code) {
   if (!code) return ''
+  // A bare HTTP status (a proxy's plain-text 404) is not a server machine code.
+  // Returning it would print "404" as if it were a sentence; callers then fall
+  // back to their own "unavailable" copy instead.
+  if (/^\d+$/.test(String(code))) return ''
   const { t } = useCopy('errors')
   const key = CODE_KEYS[code]
   const message = key ? t(key) : ''

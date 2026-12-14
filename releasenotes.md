@@ -295,9 +295,11 @@ server side:
   package page downloads no manual until somebody asks. The answer stays with the
   record id it was read for: collapsing and reopening costs no request, and a body
   that arrives while the panel is closed is kept rather than fetched again. A 404
-  reads "this record has no readable manual" (an older agenthub predates the
-  route), an empty body says the manual is empty, and any other failure names its
-  machine code. Changing the card's record drops the body, the heading and any
+  reads "this record has no readable manual" whether it carries agenthub's JSON
+  envelope or a proxy's plain body — the HTTP status, not the body, decides. An
+  older agenthub has no such route: its catch-all serves index.html with 200, so
+  the panel says the manual is empty rather than inventing a 404. An empty body
+  says the manual is empty, and any other failure names its machine code. Changing the card's record drops the body, the heading and any
   late answer or late failure, so a reused card never shows another skill's
   manual.
 

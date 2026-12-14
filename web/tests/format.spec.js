@@ -40,6 +40,16 @@ describe('format', () => {
     expect(formatDuration(30 * 86400 * 1000 + 19 * 3600 * 1000)).toBe('30d 19h')
   })
 
+  it('rounds once before splitting, so no unit ever reads 60 or 24', () => {
+    // The old code rounded every remainder after flooring the higher unit:
+    // 59.999s became "1m 60s", 3599.5s "59m 60s" and 86399.5s "23h 60m".
+    expect(formatDuration(59_999)).toBe('1m 0s')
+    expect(formatDuration(3_599_000)).toBe('59m 59s')
+    expect(formatDuration(3_599_500)).toBe('1h 0m')
+    expect(formatDuration(86_399_000)).toBe('23h 59m')
+    expect(formatDuration(86_399_500)).toBe('1d 0h')
+  })
+
   it('formatTime and formatShortTime fall back to a dash', () => {
     expect(formatTime(null)).toBe(DASH)
     expect(formatTime('')).toBe(DASH)

@@ -69,6 +69,18 @@ describe('SkillManualPanel', () => {
     expect(wrapper.find('pre').exists()).toBe(false)
   })
 
+  it('treats a 404 without a JSON envelope as no manual, not a bare status code', async () => {
+    // A reverse proxy or an old gateway can answer 404 with plain text; api.js
+    // keeps HTTP status 404 and degrades `code` to the string "404". The panel
+    // must read the status rather than printing that string.
+    getResourceManual.mockRejectedValue(Object.assign(new Error('gone'), { code: '404', status: 404 }))
+    const { wrapper } = mountPanel()
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('This record has no readable manual.')
+    expect(wrapper.text()).not.toContain('404')
+  })
+
   it('localises any other failure by its machine code', async () => {
     getResourceManual.mockRejectedValue(Object.assign(new Error('down'), { code: 'resource_unreachable' }))
     const { wrapper } = mountPanel()
