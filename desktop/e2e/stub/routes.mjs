@@ -1,8 +1,9 @@
 // The stub's routing table: one entry per endpoint the workbench can call.
 // Handlers return a small descriptor; server.mjs owns the socket so that a
 // `drop` scenario can really cut the connection and an SSE handler can keep it.
+import { createHash } from 'node:crypto'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
-import { EMPTY_SHAPES, ISO, LATER, makeTask } from './fixtures.mjs'
+import { EMPTY_SHAPES, ISO, LATER, SKILL_MANUALS, makeTask } from './fixtures.mjs'
 import { nextId, recordRequest, resetState } from './state.mjs'
 import { pushEvent } from './sse.mjs'
 import { resolveScenario, setScenario } from './scenarios.mjs'
@@ -461,6 +462,26 @@ function resolvePackage(s, agent) {
     missing: [],
   }
 }
+
+add('GET', /^\/api\/resources\/([^/]+)\/manual$/, (s, ctx, m) => {
+  const row = find(s.fixtures.resources, m[1])
+  // The manual is exactly as visible as its record: absence and no-grant both
+  // read as 404, so the stub never confirms an id the screen cannot read.
+  if (!row) return code(ERROR_CONTRACT.notFound.code, ERROR_CONTRACT.notFound.status)
+  if (row.kind !== 'skill') return code(ERROR_CONTRACT.invalidKind.code, ERROR_CONTRACT.invalidKind.status)
+  const manual = SKILL_MANUALS[row.id]
+  // A skill whose SKILL.md was never deployed is the same 404, not a blank body.
+  if (!manual) return code(ERROR_CONTRACT.notFound.code, ERROR_CONTRACT.notFound.status)
+  return json({
+    resource_id: row.id,
+    name: row.name,
+    version: row.version || '1.0.0',
+    title: manual.title,
+    content: manual.content,
+    bytes: Buffer.byteLength(manual.content, 'utf8'),
+    sha256: createHash('sha256').update(manual.content, 'utf8').digest('hex'),
+  })
+})
 
 add('GET', /^\/api\/resources\/([^/]+)\/distribution$/, (s, ctx, m) => {
   const row = find(s.fixtures.resources, m[1])

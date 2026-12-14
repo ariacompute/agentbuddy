@@ -79,6 +79,34 @@ describe.skipIf(info.skipped)('F20 · abilities', () => {
     })
   })
 
+  it.skipIf(!fixtures)('reads the manual a bound skill points at, once', async () => {
+    await step(wd, 'abilities-manual', async () => {
+      await open()
+      await pickAgent()
+      await waitFor(async () => (await packageCards()) === 2, 'package cards')
+      // The package carries metadata; the body is fetched only when asked for,
+      // so opening the screen must not download a manual nobody looked at.
+      expect((await requests()).some((r) => r.path === '/api/resources/resource-2/manual')).toBe(false)
+
+      await clickContaining(wd, t('skill', 'manualOpen'), { tag: 'button' })
+      await waitForText(wd, 'Refund skill manual', info.timeoutMs)
+      const text = await pageText(wd)
+      expect(text).toContain('look up the order')
+      expect(text).toContain(t('skill', 'manualClose'))
+      await waitFor(async () => (await requests()).some(
+        (r) => r.method === 'GET' && r.path === '/api/resources/resource-2/manual',
+      ), 'manual read')
+
+      // Collapsing and reopening is a local toggle: the body is already here,
+      // and one card must not ask the server twice for the same manual.
+      await clickContaining(wd, t('skill', 'manualClose'), { tag: 'button' })
+      await clickContaining(wd, t('skill', 'manualOpen'), { tag: 'button' })
+      await waitForText(wd, 'look up the order', info.timeoutMs)
+      const reads = (await requests()).filter((r) => r.path === '/api/resources/resource-2/manual')
+      expect(reads.length).toBe(1)
+    })
+  })
+
   it.skipIf(!fixtures)('saves a binding change as a whole record and re-reads the package', async () => {
     await step(wd, 'abilities-save', async () => {
       await open()

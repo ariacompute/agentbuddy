@@ -289,6 +289,17 @@ server side:
   `feature_unavailable`, "not an agent") and are localized. Without
   `resources:write` the save, clear, checkbox and deliver controls are disabled
   and say why.
+- **Skill manual viewer**: the capability preview truncates a manual's
+  instructions, so every bound skill carries a *View manual* button that reads the
+  whole SKILL.md on demand (`GET /api/resources/{id}/manual`) — a catalogue or
+  package page downloads no manual until somebody asks. The answer stays with the
+  record id it was read for: collapsing and reopening costs no request, and a body
+  that arrives while the panel is closed is kept rather than fetched again. A 404
+  reads "this record has no readable manual" (an older agenthub predates the
+  route), an empty body says the manual is empty, and any other failure names its
+  machine code. Changing the card's record drops the body, the heading and any
+  late answer or late failure, so a reused card never shows another skill's
+  manual.
 
 ## 6. Execution Node (BYOM)
 
@@ -395,7 +406,12 @@ The node lives in the Rust process. The web view only reads its state through
   nothing-but-an-id shapes, save carrying the complete entry, a stale answer for
   a merely-previous agent dropped, clear on an untouched record, 403/503 and the
   codeless-message fallback, and every write guard reached by calling the
-  handler). **44 spec files, 1204 cases**, all offline.
+  handler), and the skill manual panel with a suite of its own: opened on demand
+  and reused without a second request, a 404, an empty body, a record carrying no
+  `content` field at all, a failure with no machine code, an unlocalised code, a
+  body that arrived while the panel was collapsed, and a late answer plus a late
+  failure both dropped once the card shows another record. **45 spec files, 1232
+  cases**, all offline.
 - **Every literal copy key is checked against its own namespace**:
   `tests/copy-keys.spec.js` walks `src/**`, reads the `useCopy('ns')` each file
   declares, and asserts every literal `t('key')` resolves to a non-empty English
@@ -420,8 +436,8 @@ The node lives in the Rust process. The web view only reads its state through
   so choosing a file before the mount read landed can no longer upload a clip the
   server will reject.
 - `bun run test:coverage` (v8, `make web-coverage`) reports **100%** of statements,
-  lines, branches and functions (15599 statements, 3086–3087 branches, 629
-  functions, 15599 lines). No defensive arm is left untested and no file is
+  lines, branches and functions (15819 statements, 3124 branches, 631
+  functions, 15819 lines). No defensive arm is left untested and no file is
   excluded from the report.
 - **The topology tab is tested at both ends**: jsdom cases pin the 2D projection,
   the mount token's three stale paths (toggle, unmount, failed import), the
@@ -436,11 +452,11 @@ The node lives in the Rust process. The web view only reads its state through
   with `vi.waitFor`. That turned a suite that failed one or two random cases per
   instrumented run into one that passes five runs in a row.
 - `cd desktop && bun run test` (or `test:coverage`) covers the release-time scripts instead
-  of trusting them: **26 spec files, 503 cases** over the icon encoder, the version
+  of trusting them: **26 spec files, 506 cases** over the icon encoder, the version
   stamp, the three signing scripts (inject, verify, prepare), the `latest.json`
   assembly (collect / manifest / verify, every rejection included), the
   entry-point helper and an E2E spec-hygiene scan — **100%** of statements, lines,
-  branches and functions (3684 statements, 3684 lines, 1362–1363 branches and 263
+  branches and functions (3715 statements, 3715 lines, 1370 branches and 263
   functions over `e2e/**` and `scripts/**`, with no exclusion). It
   needs no Rust toolchain, so CI runs it as its own job. The icon case asserts which five files were written
   and that files it does not own survive, rather than that the checkout's
@@ -473,18 +489,25 @@ The node lives in the Rust process. The web view only reads its state through
 - **The desktop lane drives the real client**: `desktop/e2e` launches the debug
   binary through `tauri-driver` and `WebKitWebDriver`, reads visible text and
   clicks elements, and asserts through the request log rather than through the
-  store — **16 spec files / 143 cases**, Linux is the authoritative platform and
+  store — **16 spec files / 146 cases**, Linux is the authoritative platform and
   any other host records itself as advisory. The stub behind it answers every
   endpoint the screens call, including the three this round added for abilities
-  (one record, the resolved package, the delivery that answers a task id), and
+  (one record, the resolved package, the delivery that answers a task id) and the
+  skill manual route: `/api/resources/{id}/manual` answers a fixture's SKILL.md
+  with its UTF-8 byte count and SHA-256, a record without a manual gets
+  `not_found`, a record that is not a skill gets `invalid_kind`, and the route has
+  its own contract probe. It also
   replaces a resource wholesale on `PUT` exactly like agenthub, so the contract
-  case can prove that an omitted `status` stays omitted. Sixteen of those cases
+  case can prove that an omitted `status` stays omitted. Seventeen of those cases
   need no Rust toolchain at all, which is what CI runs first. Two isolation
   faults surfaced here and are fixed: navigating to the hash the screen already
   sits on fires no `hashchange`, so the new journey remounts before asserting
   (otherwise the previous case's cached entry wins), and the screenshot run left
   the one shared WebView in Chinese, which made whichever file ran next look for
   English labels and time out — it now restores English in `afterAll`. The
+  manual journey counts requests rather than reading the store: opening the
+  abilities screen asks for no manual, the button asks once, and collapsing then
+  reopening adds no second read. The
   screenshots cover 16 routes in both languages, 32 PNGs.
 - **The journeys were flaky; the waits were the cause.** Seven consecutive full
   Linux runs used to fail six times, with a different set each run: a status read
@@ -493,7 +516,8 @@ The node lives in the Rust process. The web view only reads its state through
   before its POST landed, a notification card located by "the first section that
   contains a number field". All four now wait for the effect (and the settings
   card carries a `data-settings` marker instead of a positional XPath); three
-  consecutive full runs pass 143/143 with no failures. The eight new journeys are
+  consecutive full runs passed 143/143 with no failures before this round's manual
+  journey joined the suite, which now holds 146 cases. The eight new journeys are
   this round's five §3.1 features plus the thread persona avatar: takeover is
   UI-only (asserted by counting `/api/computers` writes), a file uploaded through
   the paperclip survives a reload, a browser-origin turn renders as an action
@@ -520,7 +544,7 @@ The node lives in the Rust process. The web view only reads its state through
   POSIX, the whole group gets `SIGTERM` and then `SIGKILL`, and teardown asks the
   port whether it is free (reaping once more by image name if not), recording
   `nativeDriverPortReleased` in `run.json`. The E2E document's case count is back
-  in step with the suite: 16 specs / 143 cases.
+  in step with the suite: 16 specs / 146 cases.
 - **The screenshot album proves what it captures**: before every shutter,
   `specs/screenshots.spec.js` asserts that the topbar names the route the way the
   sidebar does — in both languages, on all 16 screens — and that the two detail
@@ -534,7 +558,6 @@ The node lives in the Rust process. The web view only reads its state through
   asserts every hit disc is still at least 44px. The panel never re-measured the
   SVG that came back, which was the last open defect from the v8 assessment.
 - Coverage baselines are records of a measurement, not targets to round: web is
-  44 specs / **1204** cases, 15599 statements, 3087 branches (3086–3087 across runs) and 629 functions;
-  desktop is 26 specs / **503** cases, 3684 statements, 263 functions and a branch
-  count that alternates between 1362 and 1363 on the same command, so the document
-  states the range.
+  45 specs / **1232** cases, 15819 statements, 3124 branches and 631 functions;
+  desktop is 26 specs / **506** cases, 3715 statements, 263 functions and 1370
+  branches.

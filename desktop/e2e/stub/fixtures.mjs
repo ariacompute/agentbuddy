@@ -178,6 +178,17 @@ export function makeFixtures() {
   }
 }
 
+/**
+ * The SKILL.md behind a fixture skill. `resource-3` deliberately has none: a
+ * record whose manual was never deployed answers 404, not an empty body.
+ */
+export const SKILL_MANUALS = {
+  'resource-2': {
+    title: 'Refund skill manual',
+    content: '# Refund skill manual\n\n1. look up the order\n2. issue the refund\n3. confirm the ledger entry\n',
+  },
+}
+
 /** Empty-state shapes keyed by the route that returns them. */
 export const EMPTY_SHAPES = {
   '/api/workspace': { agents: [], activity: [] },

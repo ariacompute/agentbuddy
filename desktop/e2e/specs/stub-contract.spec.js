@@ -4,6 +4,7 @@
 // They pin the response shapes, SSE replay and fault injection that every
 // desktop journey relies on.
 import { describe, expect, it, beforeEach } from 'vitest'
+import { createHash } from 'node:crypto'
 import { e2eContext } from '../harness/context.mjs'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
 import { ROUTE_PROBES } from '../contract/route-probes.mjs'
@@ -164,6 +165,35 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
       expect(answer.status).toBe(ERROR_CONTRACT.notFound.status)
       expect(answer.body.code).toBe(ERROR_CONTRACT.notFound.code)
     }
+  })
+
+  it('serves the SKILL.md a skill record points at, and keeps its refusals apart', async () => {
+    const served = await get('/api/resources/resource-2/manual')
+    expect(served.status).toBe(200)
+    expect(served.body).toMatchObject({
+      resource_id: 'resource-2', name: 'refund-skill', title: 'Refund skill manual',
+    })
+    expect(served.body.content).toContain('look up the order')
+    // A puller compares both before overwriting its copy, so each has to
+    // describe the bytes actually served.
+    expect(served.body.bytes).toBe(Buffer.byteLength(served.body.content, 'utf8'))
+    expect(served.body.sha256).toBe(
+      createHash('sha256').update(served.body.content, 'utf8').digest('hex'),
+    )
+
+    // Nothing behind the record is 404, a real record of the wrong kind is 400,
+    // and an unknown id is 404 — the split the detail route already keeps.
+    const undeployed = await get('/api/resources/resource-3/manual')
+    expect(undeployed.status).toBe(ERROR_CONTRACT.notFound.status)
+    expect(undeployed.body.code).toBe(ERROR_CONTRACT.notFound.code)
+
+    const wrongKind = await get('/api/resources/resource-1/manual')
+    expect(wrongKind.status).toBe(ERROR_CONTRACT.invalidKind.status)
+    expect(wrongKind.body.code).toBe(ERROR_CONTRACT.invalidKind.code)
+
+    const unknown = await get('/api/resources/nope/manual')
+    expect(unknown.status).toBe(ERROR_CONTRACT.notFound.status)
+    expect(unknown.body.code).toBe(ERROR_CONTRACT.notFound.code)
   })
 
   it('refuses a create that repeats an id with the shared machine code', async () => {

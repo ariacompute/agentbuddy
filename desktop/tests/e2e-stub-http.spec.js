@@ -3,6 +3,7 @@
 // so is every refusal / fault branch in server.mjs.
 import http from 'node:http'
 import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { handle, startStub } from '../e2e/stub/server.mjs'
 import { parseCookies, parseMultipart, route, routeKeys } from '../e2e/stub/routes.mjs'
@@ -614,6 +615,41 @@ describe('abilities package', () => {
 
     expect((await call('POST', '/api/resources/nope/distribution')).json.code).toBe('not_found')
     expect((await call('POST', '/api/resources/resource-2/distribution')).json.code).toBe('invalid_kind')
+  })
+})
+
+describe('skill manual', () => {
+  it('serves the SKILL.md a skill record points at, digested over the bytes served', async () => {
+    const res = await call('GET', '/api/resources/resource-2/manual')
+    expect(res.status).toBe(200)
+    expect(res.json).toMatchObject({
+      resource_id: 'resource-2', name: 'refund-skill', title: 'Refund skill manual',
+    })
+    expect(res.json.content).toContain('look up the order')
+    expect(res.json.bytes).toBe(Buffer.byteLength(res.json.content, 'utf8'))
+    expect(res.json.sha256).toBe(createHash('sha256').update(res.json.content, 'utf8').digest('hex'))
+  })
+
+  it('reports the record version when it has one, and defaults it otherwise', async () => {
+    const skill = stub.state.fixtures.resources.find((r) => r.id === 'resource-2')
+    skill.version = '2.1.0'
+    expect((await call('GET', '/api/resources/resource-2/manual')).json.version).toBe('2.1.0')
+    delete skill.version
+    expect((await call('GET', '/api/resources/resource-2/manual')).json.version).toBe('1.0.0')
+  })
+
+  it('answers 404 when nothing is behind the record and 400 for a non-skill', async () => {
+    const undeployed = await call('GET', '/api/resources/resource-3/manual')
+    expect(undeployed.status).toBe(404)
+    expect(undeployed.json.code).toBe('not_found')
+
+    const wrongKind = await call('GET', '/api/resources/resource-1/manual')
+    expect(wrongKind.status).toBe(400)
+    expect(wrongKind.json.code).toBe('invalid_kind')
+
+    const unknown = await call('GET', '/api/resources/nope/manual')
+    expect(unknown.status).toBe(404)
+    expect(unknown.json.code).toBe('not_found')
   })
 })
 
