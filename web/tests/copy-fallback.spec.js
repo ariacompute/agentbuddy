@@ -12,6 +12,7 @@ import { upgradeCopy } from '../src/lib/copy/upgrade-copy.js'
 import { errorsCopy } from '../src/lib/copy/errors-copy.js'
 import { hubCopy } from '../src/lib/copy/hub-copy.js'
 import { abilitiesCopy } from '../src/lib/copy/abilities-copy.js'
+import { skillCopy } from '../src/lib/copy/skill-copy.js'
 import { opsCopy } from '../src/lib/copy/ops-copy.js'
 import { filesCopy } from '../src/lib/copy/files-copy.js'
 import { topologyCopy } from '../src/lib/copy/topology-copy.js'
@@ -34,6 +35,9 @@ const NAMESPACES = {
   errors: errorsCopy,
   hub: hubCopy,
   abilities: abilitiesCopy,
+  // Shared by two screens (org chart, abilities), registered separately so a
+  // missing translation cannot reach either one.
+  skill: skillCopy,
   // Both are registered in use-copy.js at runtime, so a missing translation
   // there would reach the screen without ever tripping this gate.
   ops: opsCopy,

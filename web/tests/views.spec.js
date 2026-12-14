@@ -45,6 +45,7 @@ import TaskCard from '../src/components/TaskCard.vue'
 import ConnectorCard from '../src/components/ConnectorCard.vue'
 import ApprovalCard from '../src/components/ApprovalCard.vue'
 import ChannelCard from '../src/components/ChannelCard.vue'
+import SkillManualPanel from '../src/components/SkillManualPanel.vue'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
@@ -1727,6 +1728,22 @@ describe('OrgView', () => {
     const { wrapper } = mountWith(OrgView)
     await flushPromises()
     expect(wrapper.text()).toContain('Google ADK（Ubuntu）')
+  })
+
+  it('offers the skill manual from each catalogue card', async () => {
+    listResources.mockImplementation((kind) => Promise.resolve({
+      resources: kind === 'skill'
+        ? [{ id: 'skill_1', kind: 'skill', name: 'triage', capabilities: ['search_terms'] }]
+        : [],
+    }))
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    // The catalogue card is one click from the routine: the button exists and
+    // the body itself is fetched by the component, not by this page.
+    expect(wrapper.findAllComponents(SkillManualPanel).length).toBe(1)
+    expect(wrapper.text()).toContain('View manual')
+    expect(wrapper.text()).toContain('search_terms')
   })
 
   it('sums the fleet workload from the cached tasks', async () => {

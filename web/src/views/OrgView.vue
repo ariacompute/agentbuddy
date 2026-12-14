@@ -7,6 +7,7 @@ import { enumLabel } from '../lib/use-copy.js'
 import { formatBytes, formatDuration, resourceLabel } from '../lib/format.js'
 import { errorMessage } from '../lib/errors.js'
 import PersonaAvatar from '../components/PersonaAvatar.vue'
+import SkillManualPanel from '../components/SkillManualPanel.vue'
 import TopologyPanel from '../components/TopologyPanel.vue'
 
 const { t } = useCopy('org')
@@ -343,6 +344,7 @@ onMounted(() => {
           <div class="tag-row" style="margin-top:8px">
             <span v-for="cap in (s.capabilities || []).slice(0, 8)" :key="cap" class="chip">{{ cap }}</span>
           </div>
+          <SkillManualPanel :resource-id="s.id" />
         </div>
       </div>
     </section>

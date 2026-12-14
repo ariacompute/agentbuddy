@@ -2557,6 +2557,28 @@ audio {
   background: var(--bg-overlay);
 }
 
+/* A skill's manual is markdown, not a one-line value: wrap it and scroll inside
+   the card so a long routine cannot stretch the screen or clip in silence. */
+.skill-manual pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.skill-manual-head {
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .pkg-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

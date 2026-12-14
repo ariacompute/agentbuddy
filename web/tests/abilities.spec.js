@@ -12,6 +12,7 @@ import {
 } from '../src/lib/api.js'
 import { errorMessage } from '../src/lib/errors.js'
 import AbilitiesView from '../src/views/AbilitiesView.vue'
+import SkillManualPanel from '../src/components/SkillManualPanel.vue'
 
 const AGENT = {
   id: 'agent_1',
@@ -114,6 +115,10 @@ describe('AbilitiesView catalogue', () => {
     // Both hints are reported, never fatal.
     expect(text).toContain('skill_gone')
     expect(text).toContain('mcp_hidden')
+    // The bound skill's routine is one click away; the package itself carries
+    // metadata, so the body comes from /manual when somebody asks.
+    expect(wrapper.findAllComponents(SkillManualPanel)).toHaveLength(1)
+    expect(text).toContain('View manual')
   })
 
   it('shows the server reason when the record cannot be read', async () => {

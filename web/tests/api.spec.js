@@ -48,6 +48,7 @@ import {
   updateResource,
   getResource,
   getResourceDistribution,
+  getResourceManual,
   pushResourceDistribution,
   isAuthError,
   runSchedule,
@@ -1167,6 +1168,14 @@ describe('resource distribution', () => {
     fetchMock.mockResolvedValue(jsonResponse({ agent_id: 'agent_1', mcp: [], skills: [] }))
     await getResourceDistribution('agent_1')
     expect(lastCall()[0]).toBe('/api/resources/agent_1/distribution')
+  })
+
+  it('reads the SKILL.md a skill record points at', async () => {
+    const manual = { resource_id: 'skill_1', content: '# T\n', bytes: 4, sha256: 'ab' }
+    fetchMock.mockResolvedValue(jsonResponse(manual))
+    await expect(getResourceManual('skill_1')).resolves.toEqual(manual)
+    expect(lastCall()[0]).toBe('/api/resources/skill_1/manual')
+    expect(lastCall()[1].method).toBe('GET')
   })
 
   it('delivers the package as a POST with no body', async () => {

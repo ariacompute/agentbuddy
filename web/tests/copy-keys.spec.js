@@ -32,6 +32,7 @@ import { upgradeCopy } from '../src/lib/copy/upgrade-copy.js'
 import { errorsCopy } from '../src/lib/copy/errors-copy.js'
 import { hubCopy } from '../src/lib/copy/hub-copy.js'
 import { abilitiesCopy } from '../src/lib/copy/abilities-copy.js'
+import { skillCopy } from '../src/lib/copy/skill-copy.js'
 import { opsCopy } from '../src/lib/copy/ops-copy.js'
 import { filesCopy } from '../src/lib/copy/files-copy.js'
 import { topologyCopy } from '../src/lib/copy/topology-copy.js'
@@ -54,6 +55,7 @@ const NAMESPACES = {
   files: filesCopy,
   topology: topologyCopy,
   abilities: abilitiesCopy,
+  skill: skillCopy,
 }
 
 // Call sites whose key is not a literal. Each one is a deliberate indirection

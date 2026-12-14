@@ -432,6 +432,18 @@ export const getResource = (id) => get(`/api/resources/${id}`)
 export const getResourceDistribution = (id) => get(`/api/resources/${id}/distribution`)
 
 /**
+ * The SKILL.md a skill record points at, verbatim.
+ *
+ * The record carries metadata and an endpoint; the body lives at that endpoint
+ * (a directory inside agenthub's container, or a URL this client cannot read).
+ * The server answers `{ resource_id, name, version, title, content, bytes,
+ * sha256 }`, so the screen can show the procedure an agent would follow instead
+ * of a path string. A 404 means the record has no readable manual — or the
+ * server predates the route — not that the skill is broken.
+ */
+export const getResourceManual = (id) => get(`/api/resources/${id}/manual`)
+
+/**
  * Delivers the package to the agent as a task and answers with the task record.
  *
  * There is no body on purpose: the package is whatever the agent is bound to at

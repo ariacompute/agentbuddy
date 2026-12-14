@@ -130,7 +130,7 @@
 | 编号 | 需求 |
 |---|---|
 | F9.1 | 组织图：`/api/resources` 按 kind 分组，灰度阶梯 + 文本标签区分状态与健康（禁止仅靠颜色） |
-| F9.2 | 技能册：`kind=skill` + capabilities |
+| F9.2 | 技能册：`kind=skill` + capabilities；每张技能卡可展开读取手册正文（`GET /api/resources/{id}/manual`，点开才加载、按 id 复用，404 显示「该记录没有可读的手册」而不是空白） |
 | F9.3 | 预算：由 `/api/tasks` 派生（任务数、状态分布、产物字节、span 时长），固定展示「派生估算，非真实计费」 |
 | F9.4 | **目录分页**：目录按服务端窗口读取（`?limit=25/50/100&offset=`，`limit=0` 为全量），翻页条只陈述服务端回报的 `total`（「x–y / 共 N」）；kind 页签用 `counts`（与 kind 过滤无关的全目录计数），健康汇总用 `health`；搜索走服务端 `q`，250ms 防抖，改筛选/页大小回第一页；空页（offset 越过结尾）照实显示 |
 | F9.5 | **批量读取**：`POST /api/resources/batch`（≤100 id，按请求顺序去重）把一页里引用的 `resourceId` 一次解析成名字（Tasks 列表），`missing` 中的 id 回落显示原 id（服务端的确定回答，不重试）；整次调用失败自动重试一次，仍失败则保留裸 id 并显示「名称暂不可用 + 重试」提示，批量失败不影响列表本身 |
@@ -274,7 +274,7 @@
 | F20.4 | **必须回填 `status`**：字段为空时服务端会按命名空间默认状态解析（非自动审批即 `pending`），因此合并时取 `entry.status \|\| 'approved'`，避免把已批准的智能体打回待审 |
 | F20.5 | **引用无损**：已选但候选列表里没有的 id（无权查看或早于选择器存在的自由文本）保留在草稿里，渲染为虚线「未解析」chip，只能由操作者显式移除；保存不得静默丢弃 |
 | F20.6 | 「清空」把两组绑定一起置空，等价于撤销全部能力；可用性取决于**草稿是否非空**，不是「是否有改动」——刚打开的记录也能一键清空 |
-| F20.7 | **能力包预览**：MCP 条目显示传输方式、地址或命令、工具白名单、所需环境变量名、认证方式；Skill 条目显示触发词、步骤、工具与被截断的说明书；另列 `unresolved` / `missing` 两份提示 |
+| F20.7 | **能力包预览**：MCP 条目显示传输方式、地址或命令、工具白名单、所需环境变量名、认证方式；Skill 条目显示触发词、步骤、工具与被截断的说明书，并提供「查看手册」按需读取完整正文（`GET /api/resources/{id}/manual`，展开一次后按 id 复用）；另列 `unresolved` / `missing` 两份提示 |
 | F20.8 | **下发**：把当前包投给该智能体，成功显示任务编号与跳转 `/tasks/{id}` 的链接；失败按机器码显示可读原因（`forbidden` / `feature_unavailable` / `bad_request` 等） |
 | F20.9 | 下发**不因包不完整而禁用**：服务端允许空包下发（用于告知智能体能力被撤销），`unresolved` / `missing` 只做提示 |
 | F20.10 | 无 `resources:write` 时保存、清空、勾选与下发全部禁用并说明原因；服务端 403 / 503 仍落到本地化文案 |
@@ -307,6 +307,7 @@
 | GET | `/api/resources` | `resources:read` | 目录读：`kind`/`q`/`namespace`/`status`/`discoverable` + 分页窗口 `limit`（0..200，0=全量）、`offset`；回 `resources` / `counts` / `health` / `total` / `limit` / `offset`；无意义窗口 → 400 `bad_request`（F9.4） |
 | POST | `/api/resources/batch` | `resources:read` | 按 id 批量读（≤100，按请求顺序去重），回 `{resources, missing}`；不存在与不可见同落 `missing`（F9.5） |
 | GET | `/api/resources/{id}` | `resources:read` | 单个资源完整 Entry（F20 保存基准：`PUT` 是整体替换，必须先读） |
+| GET | `/api/resources/{id}/manual` | `resources:read` | 技能记录所指的 SKILL.md 原文：`{ resource_id, name, version, title, content, bytes, sha256 }`；无手册 / 非 skill / 不可见之外的情形：非 skill 400 `invalid_kind`，无手册或旧服务端 404 `not_found`，超过 256 KiB 413 `payload_too_large`，端点不可达 502 `resource_unreachable`（F9.2 / F20.7） |
 | GET | `/api/resources/{id}/distribution` | `resources:read` | 服务端按 `kind_config.agent.mcp/skills` 解析出的能力包：`mcp` / `skills` / `unresolved` / `missing`；非 agent 400 `invalid_kind`，未知 / 不可见 404 `not_found`（F20） |
 | POST | `/api/resources/{id}/distribution` | `resources:write` | 把能力包作为一条任务投给该智能体，回 `{id}`；未接线 503 `feature_unavailable`，非 agent 400 `invalid_kind`，未知 / 不可见 404 `not_found`（F20） |
 | GET | `/api/channels` | `tasks:read` | 通道列表 |

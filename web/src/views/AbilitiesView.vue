@@ -11,6 +11,7 @@ import {
   bindingsDiffer, bindingsOf, toggleRef, unresolvedRefs, withBindings,
 } from '../lib/bindings.js'
 import PersonaAvatar from '../components/PersonaAvatar.vue'
+import SkillManualPanel from '../components/SkillManualPanel.vue'
 
 const { t } = useCopy('abilities')
 const auth = useAuthStore()
@@ -399,6 +400,7 @@ onMounted(loadCatalogue)
                   </template>
                 </dl>
                 <p v-if="manual.docs_truncated" class="muted small">{{ t('docsTruncated') }}</p>
+                <SkillManualPanel :resource-id="manual.id" />
               </article>
 
               <p v-if="pkg.unresolved?.length" class="muted small">
