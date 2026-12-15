@@ -14,8 +14,10 @@ import {
   clearModelApiKey,
   fieldErrorId,
   initialModelAuthMode,
+  invalidFieldPaths,
   missingRequiredFields,
   requiredFieldPaths,
+  setModelProviderMode,
   switchModelAuthMode,
   withModelApiKey,
 } from '../lib/model-config.js'
@@ -76,13 +78,22 @@ const requiredFields = computed(() => {
 const missingFields = computed(() =>
   missingRequiredFields(form, modelConfig.value, modelAuthMode.value),
 )
+const invalidFields = computed(() =>
+  invalidFieldPaths(form, modelConfig.value, modelAuthMode.value),
+)
 const fieldErrors = computed(() => {
   const out = {}
   if (!showValidation.value) return out
-  for (const path of missingFields.value) out[path] = true
+  for (const path of missingFields.value) out[path] = to('resourceRequired')
+  for (const path of invalidFields.value) {
+    if (path === 'model.provider_mode') out[path] = to('resourceInvalidProviderMode')
+    else if (path === 'model.endpoint') out[path] = to('resourceInvalidEndpoint')
+    else out[path] = to('resourceInvalidApiKeyEnv')
+  }
   return out
 })
 const hasValidationErrors = computed(() => Object.keys(fieldErrors.value).length > 0)
+const hasInvalidFields = computed(() => invalidFields.value.length > 0)
 
 /** Applies one page. A server that predates paging answers without `total`, and
  *  then the page it sent is the whole catalogue it has. */
@@ -126,6 +137,10 @@ async function loadSkills() {
 }
 
 function setModelField(field, value) {
+  if (field === 'provider_mode') {
+    modelConfig.value = setModelProviderMode(modelConfig.value, value)
+    return
+  }
   const next = { ...modelConfig.value }
   if (value === '') delete next[field]
   else next[field] = value
@@ -222,9 +237,10 @@ function buildUpdatePayload(entry, name) {
 async function submit() {
   if (creating.value) return
   const missing = missingFields.value
-  if (missing.length) {
+  const invalid = invalidFields.value
+  if (missing.length || invalid.length) {
     showValidation.value = true
-    focusField(missing[0])
+    focusField(missing[0] || invalid[0])
     return
   }
   const name = form.name.trim()
@@ -402,7 +418,7 @@ onMounted(() => {
             :aria-describedby="fieldErrors.name ? fieldErrorId('name') : undefined"
           />
           <p v-if="fieldErrors.name" :id="fieldErrorId('name')" class="field-error" role="alert">
-            {{ to('resourceRequired') }}
+            {{ fieldErrors.name }}
           </p>
         </label>
         <label class="field">
@@ -432,7 +448,7 @@ onMounted(() => {
             class="field-error"
             role="alert"
           >
-            {{ to('resourceRequired') }}
+            {{ fieldErrors['model.endpoint'] }}
           </p>
         </label>
       </div>
@@ -445,10 +461,20 @@ onMounted(() => {
             <select
               id="resource-provider-mode"
               :value="providerMode"
+              :aria-invalid="fieldErrors['model.provider_mode'] ? 'true' : undefined"
+              :aria-describedby="fieldErrors['model.provider_mode'] ? fieldErrorId('model.provider_mode') : undefined"
               @change="setModelField('provider_mode', $event.target.value)"
             >
               <option v-for="m in PROVIDER_MODES" :key="m" :value="m">{{ enumLabel('providerMode', m) }}</option>
             </select>
+            <p
+              v-if="fieldErrors['model.provider_mode']"
+              :id="fieldErrorId('model.provider_mode')"
+              class="field-error"
+              role="alert"
+            >
+              {{ fieldErrors['model.provider_mode'] }}
+            </p>
           </label>
           <template v-if="providerMode === 'openai_compatible'">
             <label class="field">
@@ -480,8 +506,18 @@ onMounted(() => {
                 type="text"
                 placeholder="OPENAI_API_KEY"
                 :value="modelConfig.api_key_env ?? ''"
+                :aria-invalid="fieldErrors['model.api_key_env'] ? 'true' : undefined"
+                :aria-describedby="fieldErrors['model.api_key_env'] ? fieldErrorId('model.api_key_env') : undefined"
                 @input="setModelField('api_key_env', $event.target.value)"
               />
+              <p
+                v-if="fieldErrors['model.api_key_env']"
+                :id="fieldErrorId('model.api_key_env')"
+                class="field-error"
+                role="alert"
+              >
+                {{ fieldErrors['model.api_key_env'] }}
+              </p>
             </label>
             <div v-else class="field">
               <label for="resource-api-key">
@@ -508,7 +544,7 @@ onMounted(() => {
                 class="field-error"
                 role="alert"
               >
-                {{ to('resourceRequired') }}
+                {{ fieldErrors['model.api_key'] }}
               </p>
               <button
                 v-if="savedKeyPrompt"
@@ -541,7 +577,7 @@ onMounted(() => {
         <span v-if="created" class="muted" style="font-size:12px">{{ to('resourceNew') }}: <code class="mono">{{ created }}</code></span>
       </div>
       <p v-if="hasValidationErrors" class="field-error validation-summary" role="alert">
-        {{ to('resourceRequiredSummary') }}
+        {{ hasInvalidFields ? to('resourceInvalidSummary') : to('resourceRequiredSummary') }}
       </p>
       <p v-if="formError" class="muted" style="font-size:12px">{{ formError }}</p>
     </section>

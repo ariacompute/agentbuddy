@@ -94,7 +94,7 @@ onMounted(() => workbench.refreshChannels())
       <span>{{ t('securityNote') }}</span>
     </div>
 
-    <p v-if="listError" class="empty">{{ errorMessage(listError) }}</p>
+    <p v-if="listError" class="empty">{{ errorMessage(listError) || errorMessage('internal_error') }}</p>
 
     <div v-if="workbench.channels.length === 0" class="empty">
       <p>{{ t('listEmpty') }}</p>
@@ -147,7 +147,7 @@ onMounted(() => workbench.refreshChannels())
         <label>{{ t('fieldParticipants') }}</label>
         <input v-model="form.participants" :placeholder="'agent-a, agent-b'" />
       </div>
-      <div v-if="formError" class="banner"><span>{{ errorMessage(formError) }}</span></div>
+      <div v-if="formError" class="banner"><span>{{ errorMessage(formError) || errorMessage('internal_error') }}</span></div>
       <template #footer>
         <button class="btn btn-ghost btn-sm" :disabled="saving" @click="showForm = false">{{ ts('actionCancel') }}</button>
         <button class="btn btn-primary btn-sm" :disabled="saving" @click="save">{{ ts('actionCreate') }}</button>

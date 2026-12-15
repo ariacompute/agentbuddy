@@ -71,7 +71,10 @@ interconnection platform.
   model id, with either an API-key environment variable name or a write-only
   direct API key (a saved key is preserved when the key field is left blank on
   edit, and can be cleared explicitly or by switching to the environment mode).
-  Required fields are checked before posting, and the model credential errors
+  Required fields and the server's descriptor rules (known `provider_mode`, an
+  http(s) `endpoint` for `openai_compatible` mode, a valid environment variable
+  name) are checked before posting, and switching away from `openai_compatible`
+  drops a typed direct key. Both model credential errors
   `credential_encryption_unavailable` / `model_provider_credential_unavailable`
   are localized in all 13 languages.
 - Automatic updates: GitHub and Gitee are probed in parallel and the fastest

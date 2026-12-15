@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, cancelDialog, click, confirmDialog, navigateHash, pageText, remount, rootState,
-  step, waitForElement, waitForSelectorText, waitForText, waitFor, tryFind, type,
+  step, waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
 
@@ -56,13 +56,16 @@ describe.skipIf(info.skipped)('F4 · tasks and traces', () => {
       await click(wd, CSS, '.task-clear')
       await waitForElement(wd, CSS, '[role="dialog"]')
       await confirmDialog(wd)
-      await waitFor(async () => (await tryFind(wd, CSS, '[role="dialog"]')) === null, 'clear dialog to close')
+      // Wait for the effect first: the kept banner only renders after the DELETE
+      // answered and the list re-read. The dialog close is a consequence, not
+      // the thing to race under load.
       if (info.backend === 'stub') {
+        await waitFor(async () => (await pageText(wd)).includes(t('task', 'clearAllKept').replace('{count}', '2')), 'kept banner', info.timeoutMs)
         const seen = await requests()
         expect(seen.some((r) => r.method === 'DELETE' && r.path === '/api/tasks')).toBe(true)
         expect(seen.filter((r) => r.method === 'GET' && r.path === '/api/tasks').length).toBeGreaterThan(1)
-        await waitFor(async () => (await pageText(wd)).includes(t('task', 'clearAllKept').replace('{count}', '2')), 'kept banner')
       }
+      await waitForGone(wd, CSS, '[role="dialog"]', info.timeoutMs)
     })
   })
 
@@ -71,7 +74,7 @@ describe.skipIf(info.skipped)('F4 · tasks and traces', () => {
       await click(wd, CSS, '.task-clear')
       await waitForElement(wd, CSS, '[role="dialog"]')
       await cancelDialog(wd)
-      await waitFor(async () => (await tryFind(wd, CSS, '[role="dialog"]')) === null, 'dialog to close')
+      await waitForGone(wd, CSS, '[role="dialog"]', info.timeoutMs)
       if (info.backend === 'stub') {
         const seen = await requests()
         expect(seen.some((r) => r.method === 'DELETE' && r.path === '/api/tasks')).toBe(false)

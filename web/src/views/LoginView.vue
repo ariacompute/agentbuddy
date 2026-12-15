@@ -99,7 +99,7 @@ onMounted(() => {
         </div>
 
         <div v-if="errorCode" class="banner">
-          <span>{{ errorMessage(errorCode) }}</span>
+          <span>{{ errorMessage(errorCode) || errorMessage('internal_error') }}</span>
         </div>
 
         <button class="btn btn-primary" type="submit" :disabled="!canSubmit || auth.busy">

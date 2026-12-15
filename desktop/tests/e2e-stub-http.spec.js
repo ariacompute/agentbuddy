@@ -699,6 +699,43 @@ describe('knowledge and resources', () => {
     expect(stub.state.modelKeys.get('kept-key')).toBe('sk-kept')
     expect((await call('GET', '/api/resources/kept-key')).json.name).toBe('kept')
   })
+
+  it('validates model descriptors like validateModel and reads an entry endpoint', async () => {
+    // http (not just https) is accepted, and the endpoint may live on the
+    // resource entry when kind_config.model omits it.
+    const http = await call('POST', '/api/resources', {
+      body: {
+        id: 'model-http', kind: 'model', name: 'http-model', endpoint: 'http://model.test/v1',
+        kind_config: { model: { provider_mode: 'openai_compatible', model_id: 'gpt' } },
+      },
+    })
+    expect(http.status).toBe(200)
+    expect(http.json.kind_config.model).toEqual({ provider_mode: 'openai_compatible', model_id: 'gpt' })
+
+    const openai = {
+      provider_mode: 'openai_compatible',
+      endpoint: 'https://model.test/v1',
+      model_id: 'gpt',
+    }
+    const bad = [
+      { ...openai, endpoint: undefined },
+      { ...openai, endpoint: 'api.example.test/v1' },
+      { ...openai, endpoint: 'http://[' },
+      { ...openai, endpoint: 'ftp://model.test/v1' },
+      { ...openai, endpoint: 'file:///tmp/model' },
+      { ...openai, provider_mode: 'bogus' },
+      { ...openai, api_key_env: 'not a var!' },
+    ]
+    for (const [index, model] of bad.entries()) {
+      const id = `bad-descriptor-${index}`
+      const res = await call('POST', '/api/resources', {
+        body: { id, kind: 'model', name: 'bad', kind_config: { model } },
+      })
+      expect(res.status, `descriptor ${index}`).toBe(400)
+      expect(res.json, `descriptor ${index}`).toEqual({ code: 'invalid_kind_config' })
+      expect(stub.state.fixtures.resources.some((r) => r.id === id), `descriptor ${index}`).toBe(false)
+    }
+  })
 })
 
 describe('abilities package', () => {

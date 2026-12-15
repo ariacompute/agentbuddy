@@ -4,9 +4,11 @@ import {
   clearModelApiKey,
   fieldErrorId,
   initialModelAuthMode,
+  invalidFieldPaths,
   missingRequiredFields,
   prepareModelConfig,
   requiredFieldPaths,
+  setModelProviderMode,
   switchModelAuthMode,
   withModelApiKey,
 } from '../src/lib/model-config.js'
@@ -24,6 +26,18 @@ describe('model config helpers', () => {
     expect(initialModelAuthMode({ api_key_env: 'OPENAI_API_KEY' })).toBe('env')
     expect(initialModelAuthMode({ api_key_configured: true })).toBe('direct')
     expect(initialModelAuthMode({ api_key: 'sk-typed' })).toBe('direct')
+  })
+
+  it('drops a typed direct key when leaving the OpenAI-compatible provider mode', () => {
+    expect(setModelProviderMode(
+      { provider_mode: 'openai_compatible', api_key: 'sk-typed', api_key_env: 'KEY' },
+      'mock',
+    )).toEqual({ provider_mode: 'mock', api_key_env: 'KEY' })
+    expect(setModelProviderMode(
+      { provider_mode: 'mock', api_key: 'sk-typed' },
+      'openai_compatible',
+    )).toEqual({ provider_mode: 'openai_compatible', api_key: 'sk-typed' })
+    expect(setModelProviderMode(undefined, 'mock')).toEqual({ provider_mode: 'mock' })
   })
 
   it('switches auth modes and records only a meaningful clear flag', () => {
@@ -132,6 +146,52 @@ describe('model config helpers', () => {
     )).toEqual([])
   })
 
+  it('flags model descriptor fields the server would refuse', () => {
+    expect(invalidFieldPaths({ kind: 'agent' }, { provider_mode: 'bogus' }, 'env')).toEqual([])
+    expect(invalidFieldPaths({ kind: 'model', endpoint: 'https://api.example/v1' }, {}, 'env')).toEqual([])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'http://api.example/v1' },
+      { provider_mode: 'openai_compatible', api_key_env: 'A_1' },
+      'env',
+    )).toEqual([])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'api.example.com' },
+      { provider_mode: 'openai_compatible' },
+      'env',
+    )).toEqual(['model.endpoint'])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'ftp://api.example/v1' },
+      { provider_mode: 'openai_compatible' },
+      'env',
+    )).toEqual(['model.endpoint'])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'mailto:a@b.example' },
+      { provider_mode: 'openai_compatible' },
+      'env',
+    )).toEqual(['model.endpoint'])
+    // A blank endpoint is the required-field check, not an invalid URL.
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: '   ' },
+      { provider_mode: 'OPENAI_COMPATIBLE' },
+      'env',
+    )).toEqual([])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: '' },
+      { provider_mode: 'bogus' },
+      'env',
+    )).toEqual(['model.provider_mode'])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'https://api.example/v1' },
+      { provider_mode: 'openai_compatible', api_key_env: 'not a var!' },
+      'env',
+    )).toEqual(['model.api_key_env'])
+    expect(invalidFieldPaths(
+      { kind: 'model', endpoint: 'https://api.example/v1' },
+      { provider_mode: 'openai_compatible', api_key_env: 'not a var!' },
+      'direct',
+    )).toEqual([])
+  })
+
   it('builds the kind_config block for both provider modes', () => {
     expect(buildModelKindConfig(undefined, { endpoint: ' https://api.example/v1 ' }, 'env')).toEqual({
       model: { provider_mode: 'mock', endpoint: 'https://api.example/v1' },
@@ -171,6 +231,14 @@ describe('model config helpers', () => {
     })
     expect(buildModelKindConfig({ provider_mode: 'mock' }, undefined, 'env')).toEqual({
       model: { provider_mode: 'mock' },
+    })
+    // A key left in the draft cannot leak onto a non-OpenAI descriptor.
+    expect(buildModelKindConfig(
+      { provider_mode: 'mock', api_key: 'sk-typed' },
+      { endpoint: 'https://api.example/v1' },
+      'direct',
+    )).toEqual({
+      model: { provider_mode: 'mock', endpoint: 'https://api.example/v1' },
     })
   })
 })

@@ -31,7 +31,7 @@ function canRetry(d) {
     <div v-for="d in deliveries" :key="d.id" class="span-row">
       <span class="chip">{{ enumLabel('direction', d.direction) }}</span>
       <span class="chip" :data-on="d.status === 'delivered'">{{ t(statusKey(d)) }}</span>
-      <span class="spacer truncate">{{ d.errorCode ? errorMessage(d.errorCode) : '' }}</span>
+      <span class="spacer truncate">{{ d.errorCode ? errorMessage(d.errorCode) || errorMessage('internal_error') : '' }}</span>
       <span class="dur">{{ formatTime(d.at) }}</span>
       <button
         v-if="canRetry(d)"

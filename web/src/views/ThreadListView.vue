@@ -110,7 +110,7 @@ async function confirmDelete() {
     // Nothing left checked: leave selection mode so the empty boxes go away.
     if (!selected.value.length) selectMode.value = false
     if (code) {
-      error.value = errorMessage(code)
+      error.value = errorMessage(code) || errorMessage('internal_error')
       return
     }
     cancelDelete()
@@ -141,7 +141,7 @@ async function confirmDelete() {
     </div>
 
     <div v-if="error || workbench.errorCode" class="banner banner-error">
-      <span>{{ error || errorMessage(workbench.errorCode) }}</span>
+      <span>{{ error || errorMessage(workbench.errorCode) || errorMessage('internal_error') }}</span>
     </div>
 
     <div v-if="workbench.threads.length === 0" class="empty">

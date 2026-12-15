@@ -159,6 +159,19 @@ describe('TaskListView — clearing the task records', () => {
     expect(document.querySelector('.dialog-backdrop')).toBeNull()
   })
 
+  it('falls back to a localised message when a clear refusal has no sentence', async () => {
+    clearTasks.mockRejectedValueOnce(Object.assign(new Error('nope'), { code: '418' }))
+    const { wrapper } = mountView(TaskListView)
+    await flushPromises()
+
+    await wrapper.find('.task-clear').trigger('click')
+    await clickDialogButton('Clear all')
+
+    expect(document.querySelector('[data-test="clear-error"]').textContent)
+      .toBe('Something went wrong on the server.')
+    expect(document.querySelector('.dialog-backdrop')).not.toBeNull()
+  })
+
   it('sends one request per confirmation, however often the button is pressed', async () => {
     listTasks.mockResolvedValueOnce({ tasks: rows() })
     listTasks.mockResolvedValue({ tasks: [] })

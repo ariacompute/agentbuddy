@@ -3185,3 +3185,35 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `make e2e-contract` | **20 passed / 131 skipped**（`stub-contract` 16 + `cross-repo-contract` 4） |
 | `make e2e`（去除 `HTTP(S)_PROXY` 等代理变量） | **16 spec / 151 用例全绿**（168.26s）；新增两条模型旅程与两条契约用例通过，`run.json` 记 `status: finished`、`nativeDriverPortReleased: true` |
 | 截图 | 整轮 `make e2e` 的 `screenshots.spec.js` 会重拍 32 张；按仓库惯例已 `git checkout -- screenshots` 还原，不纳入本轮改动 |
+
+## M74 — 完整度评估 v13「4. 本轮发现」修复（2026-12-15）
+
+### 1. 要求
+
+按 v13 评估修复 P3-1…P3-4，并闭合 v12 遗留的 P3-1（8 处无兜底的 `errorMessage()` 调用点）
+与 P3-2（`requirements.md` 端点表的「或旧服务端」口径）。v12 P3-3（图册版本戳重拍）未在本轮范围，
+`v1.12.0` 的图册仍需随下一发布 commit 重拍。F17.7 沿用未闭合。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P3-1 | `web/src/lib/model-config.js` 新增 `setModelProviderMode` / `effectiveProviderMode`：切出 `openai_compatible` 时删除已输入的 `api_key`，`buildModelKindConfig` 对非 `openai_compatible` 也兜底剥离 `api_key`；`OrgView.vue` 的 `setModelField('provider_mode', …)` 改走 `setModelProviderMode`。新增切回 `mock` 清掉载荷密钥的纯函数与组件用例。 |
+| P3-2 | `model-config.js` 新增 `isHTTPURL`、`ENV_NAME_RE`、`invalidFieldPaths`，镜像服务端 `validateModel` 的三条硬规则（`provider_mode` 白名单、`openai_compatible` 的 endpoint 非空且为 http(s) URL、`api_key_env` 合法环境变量名）；`OrgView.vue` 增加 `invalidFields` / `hasInvalidFields`，`fieldErrors` 改返回本地化文案，非必填非法项不发请求、聚焦首个非法输入（`#resource-provider-mode` / `#resource-endpoint` / `#resource-api-key-env`）并挂 `aria-invalid` / `aria-describedby` 与内联错误。`ops-copy.js` 13 语新增 `resourceInvalidSummary` / `resourceInvalidEndpoint` / `resourceInvalidProviderMode` / `resourceInvalidApiKeyEnv`。 |
+| P3-3 | `desktop/e2e/stub/routes.mjs` 新增 `modelText` / `modelProviderMode` / `isHTTPURL` / `invalidModelConfig` / `validateModelCredential`，在 POST/PUT 任何变更前按 `validateModel` 拒绝：未知 `provider_mode`、`openai_compatible` 缺 endpoint 或非 http(s)（endpoint 先取 `kind_config.model.endpoint` 再取 entry `endpoint`）、非法 `api_key_env`、`api_key` 与 `clear_api_key` / `api_key_env` 互斥、超过 4096 字节、非 `openai_compatible` 携带 `api_key`，统一回 400 `invalid_kind_config`；`desktop/tests/e2e-stub-http.spec.js` 补合法 http + entry endpoint 与七类非法描述符用例；`stub-contract.spec.js` 与 `cross-repo-contract.spec.js` 各新增一条非法模型描述符契约（stub 与真 agenthub 同断言）。 |
+| P3-4 | `tasks.spec.js` 清空任务用例先等效果（stub 的 kept 横幅、DELETE 与重新 GET）再等对话框消失，改用 `waitForGone(..., info.timeoutMs)`（30s 而非默认 10s）；`tasks.spec.js` 取消清空与 `threads.spec.js` 两处取消对话框关闭同样改用 `waitForGone(..., info.timeoutMs)`，避免满负载下的 read-after-effect 超时。 |
+| v12 P3-1 | 8 处 `errorMessage(code)` 调用补 `\|\| errorMessage('internal_error')` 兜底：`ChannelsView.vue:97/150`、`LoginView.vue:102`、`TaskListView.vue:121`、`ThreadListView.vue:113/144`、`ThreadView.vue:437`、`DeliveryList.vue:34`；并为每处补数字码/空文案拒绝的兜底渲染用例（`views.spec.js` / `thread-delete.spec.js` / `task-clear.spec.js` / `components.spec.js`）。 |
+| v12 P3-2 | `requirements.md:313` 端点表由「无手册或旧服务端 404 `not_found`」删成「无手册 404 `not_found`」。 |
+| 文档 | `AGENTS.md` 同步 web 基线（47 spec / **1268** 用例、16296 语句 / 3349 分支 / 662 函数）与 desktop 基线（26 spec / **510** 用例、3822 语句 / 1418 分支 / 270 函数）；`desktop/e2e/README.md` 更新为 16 specs / **153** cases、契约 **22** cases（17 + 5）与 Case matrix；`requirements.md` F9.7、验收第 52/53 条同步本地校验/描述符契约。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && vitest run`（Node 22.24） | **47 spec / 1268 用例全绿** |
+| `vitest run --coverage`（并行 / `--no-file-parallelism`） | exit 0；四项 **100%**（16296 语句 / 3349 分支 / 662 函数 / 16296 行；两次分支均 3349） |
+| `cd web && vite build` | 通过 |
+| `cd desktop && vitest run --coverage` | **26 spec / 510 用例全绿**；四项 **100%**（3822 语句 / 1418 分支 / 270 函数 / 3822 行） |
+| `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | **22 passed / 131 skipped**（16 spec / 153 cases；`stub-contract` 17 + `cross-repo-contract` 5） |
+| `make e2e`（去除 `HTTP(S)_PROXY` 等代理变量） | **16 spec / 153 用例全绿**（172.46s）；`run.json` 记 `status: finished`、`platform: linux`、`nativeDriverPortReleased: true`；跑完已 `git checkout -- screenshots` 还原重拍的 32 张图 |
+| live 跨仓库契约 | 未执行（本机未启动真 agenthub；`cross-repo-contract` 的新断言已在 stub 模式跑绿，CI `contract-live` 沿用同一组用例） |

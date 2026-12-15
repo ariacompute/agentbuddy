@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, click, clickContaining, confirmDialog, cancelDialog, navigateHash,
-  pageText, rootState, step, waitForElement, waitForSelectorText, waitForText, waitFor,
+  pageText, rootState, step, waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor,
   tryFind, type,
 } from '../driver/helpers.mjs'
 import { t } from '../driver/selectors.mjs'
@@ -46,7 +46,7 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
       await clickContaining(wd, t('thread', 'newThread'), { tag: 'button' })
       await waitForElement(wd, CSS, '[role="dialog"]')
       await cancelDialog(wd)
-      await waitFor(async () => (await tryFind(wd, CSS, '[role="dialog"]')) === null, 'dialog to close')
+      await waitForGone(wd, CSS, '[role="dialog"]', info.timeoutMs)
       if (info.backend === 'stub') {
         const seen = await requests()
         expect(seen.some((r) => r.method === 'POST' && r.path === '/api/threads')).toBe(false)
@@ -205,7 +205,7 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
       await clickContaining(wd, t('thread', 'clearMessages'), { tag: 'button' })
       await waitForElement(wd, CSS, '[role="dialog"]')
       await cancelDialog(wd)
-      await waitFor(async () => (await tryFind(wd, CSS, '[role="dialog"]')) === null, 'dialog to close')
+      await waitForGone(wd, CSS, '[role="dialog"]', info.timeoutMs)
       if (info.backend === 'stub') {
         const seen = await requests()
         expect(seen.some((r) => r.method === 'DELETE' && r.path === '/api/threads/thread-1/messages')).toBe(false)

@@ -118,7 +118,7 @@ async function confirmClear() {
   const result = await workbench.clearTasks()
   clearing.value = false
   if (result.code) {
-    error.value = errorMessage(result.code)
+    error.value = errorMessage(result.code) || errorMessage('internal_error')
     return
   }
   if (result.kept > 0) notice.value = t('clearAllKept').replace('{count}', String(result.kept))

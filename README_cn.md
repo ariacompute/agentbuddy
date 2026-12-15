@@ -63,7 +63,9 @@
   任务与其 spans 每 5s 轮询、整份目录约每分钟刷新，以及任务事件实时推送。目录的注册卡片还可
   新建与编辑 `kind=model` 模型资源：模拟或 OpenAI 兼容模式、endpoint 与 model id，认证可选
   API 密钥环境变量名或只写不回的直填 API 密钥（编辑时密钥输入留空会保留已存密钥，也可显式
-  清除或切到环境变量模式一并清除）。提交前校验必填项，两个模型凭据错误码
+  清除或切到环境变量模式一并清除）。提交前校验必填项与服务端的描述符规则（已知
+  `provider_mode`、`openai_compatible` 的 http(s) `endpoint`、合法环境变量名），
+  切离 `openai_compatible` 时丢弃已输入的直填密钥；两个模型凭据错误码
   `credential_encryption_unavailable` / `model_provider_credential_unavailable`
   均有 13 语文案。
 - 自动更新：并发探测 GitHub 与 Gitee，取可用且最快的一源，失败自动切到另一源；启动即查、

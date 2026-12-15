@@ -303,6 +303,14 @@ describe('DeliveryList', () => {
     expect(wrapper.text()).toContain('Delivered')
     expect(wrapper.text().length).toBeGreaterThan(0)
   })
+  it('falls back to a localised message when the error code has no sentence', () => {
+    const { wrapper } = mountWith(DeliveryList, {
+      props: {
+        deliveries: [{ id: 'd1', status: 'failed', direction: 'out', errorCode: '418', at: new Date().toISOString() }],
+      },
+    })
+    expect(wrapper.text()).toContain('Something went wrong on the server.')
+  })
 })
 
 describe('AgentCard', () => {

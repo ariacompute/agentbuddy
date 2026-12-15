@@ -460,6 +460,17 @@ describe('ThreadListView', () => {
     expect(banner.text()).toBe(errorMessage('internal_error'))
     workbench.errorCode = null
   })
+
+  it('falls back to a localised message when the load refusal has no sentence', async () => {
+    listThreads.mockRejectedValue(Object.assign(new Error('boom'), { code: '418' }))
+    const workbench = useWorkbenchStore()
+    const { wrapper } = mountWith(ThreadListView)
+    await flushPromises()
+    const banner = wrapper.find('.banner')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toBe(errorMessage('internal_error'))
+    workbench.errorCode = null
+  })
 })
 
 describe('ThreadView', () => {
@@ -1531,6 +1542,20 @@ describe('ChannelsView', () => {
     expect(wrapper.text()).toContain(errorMessage('channel_signature_invalid'))
   })
 
+  it('falls back to a localised message when a save refusal has no sentence', async () => {
+    listChannels.mockResolvedValue({ channels: [], deliveries: {} })
+    createChannel.mockRejectedValue(Object.assign(new Error('nope'), { code: '418' }))
+    const { wrapper } = mountWith(ChannelsView, { stubs })
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('Add channel')).trigger('click')
+    await nextTick()
+    await wrapper.findAll('button').find((b) => b.text() === 'Create').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('internal_error'))
+  })
+
   it('asks for a destination only for an SMS channel, and sends it', async () => {
     createChannel.mockResolvedValue({})
     listChannels.mockResolvedValue({ channels: [], deliveries: {} })
@@ -1632,6 +1657,20 @@ describe('ChannelsView', () => {
     expect(listChannels).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain(errorMessage('forbidden'))
     expect(wrapper.text()).toContain('Slack')
+  })
+
+  it('falls back to a localised message when a delete refusal has no sentence', async () => {
+    // A bare HTTP status is not a machine code; the screen must still explain
+    // that the delete failed instead of rendering an empty paragraph.
+    listChannels.mockResolvedValue({ channels: [{ id: 'c1', name: 'Slack', kind: 'slack', enabled: true }], deliveries: {} })
+    deleteChannel.mockRejectedValue(Object.assign(new Error('no'), { code: '418' }))
+    const { wrapper } = mountWith(ChannelsView)
+    await flushPromises()
+
+    await wrapper.find(`button[aria-label="${shellCopy.en.actionDelete}"]`).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('internal_error'))
   })
 
   it('retries a failed delivery with both ids', async () => {
@@ -3824,6 +3863,19 @@ describe('LoginView', () => {
     expect(wrapper.text()).toContain(errorMessage('invalid_credentials'))
     expect(push).not.toHaveBeenCalled()
     push.mockRestore()
+  })
+
+  it('falls back to a localised message when a sign-in refusal has no sentence', async () => {
+    login.mockRejectedValue(Object.assign(new Error('nope'), { code: '418' }))
+    const { wrapper } = mountWith(LoginView)
+    await flushPromises()
+
+    await wrapper.find('input[type="email"]').setValue('me@example.com')
+    await wrapper.find('input[type="password"]').setValue('wrong')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('internal_error'))
   })
 
   it('shows the shell version stamp when the desktop shell provided one', async () => {

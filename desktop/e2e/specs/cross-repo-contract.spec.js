@@ -146,4 +146,31 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
     expect(answer.status, 'POST contradictory model credentials').toBe(ERROR_CONTRACT.invalidKindConfig.status)
     expect(answer.body?.code, 'invalid_kind_config code').toBe(ERROR_CONTRACT.invalidKindConfig.code)
   })
+
+  it('refuses invalid model descriptors as invalid_kind_config', async () => {
+    const openai = {
+      provider_mode: 'openai_compatible',
+      endpoint: 'https://model.test/v1',
+      model_id: 'gpt',
+    }
+    const bad = [
+      ['endpoint without a scheme', { ...openai, endpoint: 'api.example.test/v1' }],
+      ['non-http endpoint', { ...openai, endpoint: 'ftp://model.test/v1' }],
+      ['unknown provider mode', { ...openai, provider_mode: 'bogus' }],
+      ['invalid environment variable name', { ...openai, api_key_env: 'not a var!' }],
+      ['OpenAI-compatible model without an endpoint', { ...openai, endpoint: undefined }],
+    ]
+    for (const [label, model] of bad) {
+      const answer = await call('/api/resources', {
+        method: 'POST',
+        body: {
+          kind: 'model',
+          name: `e2e-contract-bad-descriptor-${label.replace(/[^a-z]+/gi, '-')}`,
+          kind_config: { model },
+        },
+      })
+      expect(answer.status, `POST ${label}`).toBe(ERROR_CONTRACT.invalidKindConfig.status)
+      expect(answer.body?.code, `${label} code`).toBe(ERROR_CONTRACT.invalidKindConfig.code)
+    }
+  })
 })

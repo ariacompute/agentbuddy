@@ -282,6 +282,30 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     expect(await answer.json()).toEqual({ code: ERROR_CONTRACT.invalidKindConfig.code })
   })
 
+  it('refuses invalid model descriptors with the shared machine code', async () => {
+    const openai = {
+      provider_mode: 'openai_compatible',
+      endpoint: 'https://model.test/v1',
+      model_id: 'gpt',
+    }
+    const bad = [
+      { ...openai, endpoint: 'api.example.test/v1' },
+      { ...openai, endpoint: 'ftp://model.test/v1' },
+      { ...openai, provider_mode: 'bogus' },
+      { ...openai, api_key_env: 'not a var!' },
+      { ...openai, endpoint: undefined },
+    ]
+    for (const [index, model] of bad.entries()) {
+      const answer = await post('/api/resources', {
+        kind: 'model',
+        name: `e2e-contract-bad-descriptor-${index}`,
+        kind_config: { model },
+      })
+      expect(answer.status, `descriptor ${index}`).toBe(ERROR_CONTRACT.invalidKindConfig.status)
+      expect(await answer.json(), `descriptor ${index}`).toEqual({ code: ERROR_CONTRACT.invalidKindConfig.code })
+    }
+  })
+
   it('replaces the whole record on PUT, so an omitted status stays omitted', async () => {
     const before = (await get('/api/resources/resource-1')).body
     const saved = await get('/api/resources/resource-1', {

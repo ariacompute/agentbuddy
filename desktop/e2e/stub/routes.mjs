@@ -336,7 +336,33 @@ add('POST', /^\/api\/router\/passes$/, (s) => {
 // Model credentials mirror agenthub's write-only contract: `api_key` is consumed
 // into an in-memory credential store, `clear_api_key` and `api_key_configured`
 // never persist in kind_config, and reads only reveal whether a saved key exists.
+// The descriptor rules mirror validateModel() so a model payload the real
+// server refuses cannot silently succeed here and make the E2E journey look
+// like proof that the form sends a valid record.
 const MAX_MODEL_API_KEY_LEN = 4096
+const PROVIDER_MODES = ['mock', 'openai_compatible']
+const MODEL_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+function modelText(value) {
+  return String(value ?? '').trim()
+}
+
+function modelProviderMode(model) {
+  return modelText(model?.provider_mode).toLowerCase() || 'mock'
+}
+
+function isHTTPURL(value) {
+  try {
+    const url = new URL(value)
+    return url.host !== '' && (url.protocol === 'http:' || url.protocol === 'https:')
+  } catch {
+    return false
+  }
+}
+
+function invalidModelConfig() {
+  return code(ERROR_CONTRACT.invalidKindConfig.code, ERROR_CONTRACT.invalidKindConfig.status)
+}
 
 function presentResource(s, row) {
   const config = row.kind_config
@@ -350,28 +376,47 @@ function presentResource(s, row) {
   return { ...row, kind_config: { ...config, model: shaped } }
 }
 
+// validateModelCredential mirrors agenthub's TakeModelAPIKey + validateModel
+// before anything is mutated: provider_mode whitelist, http(s) endpoint when
+// OpenAI-compatible, valid environment variable name, and the write-only key
+// rules (length, mutual exclusion with clear_api_key/api_key_env, only on
+// openai_compatible).
+function validateModelCredential(body) {
+  const config = body.kind_config
+  const model = config && config.model
+  if (!model) return null
+  const mode = modelProviderMode(model)
+  if (!PROVIDER_MODES.includes(mode)) return invalidModelConfig()
+  if (mode === 'openai_compatible') {
+    const endpoint = modelText(model.endpoint) || modelText(body.endpoint)
+    if (!endpoint || !isHTTPURL(endpoint)) return invalidModelConfig()
+  }
+  const env = modelText(model.api_key_env)
+  if (env && !MODEL_ENV_NAME.test(env)) return invalidModelConfig()
+  const key = modelText(model.api_key)
+  const clear = Boolean(model.clear_api_key)
+  if (key) {
+    if (clear || key.length > MAX_MODEL_API_KEY_LEN || env || mode !== 'openai_compatible') {
+      return invalidModelConfig()
+    }
+  }
+  return null
+}
+
 function applyModelCredential(s, id, body) {
   const config = body.kind_config
   const current = config && config.model
-  if (!current) return null
+  if (!current) return
   const model = { ...current }
-  const key = String(model.api_key ?? '').trim()
+  const key = modelText(model.api_key)
   const clear = Boolean(model.clear_api_key)
-  const env = String(model.api_key_env ?? '').trim()
+  const env = modelText(model.api_key_env)
   delete model.api_key
   delete model.clear_api_key
   delete model.api_key_configured
   body.kind_config = { ...config, model }
-  if (key) {
-    const mode = model.provider_mode || 'mock'
-    if (clear || env !== '' || key.length > MAX_MODEL_API_KEY_LEN || mode !== 'openai_compatible') {
-      return code(ERROR_CONTRACT.invalidKindConfig.code, ERROR_CONTRACT.invalidKindConfig.status)
-    }
-    s.modelKeys.set(id, key)
-    return null
-  }
-  if (clear || env !== '') s.modelKeys.delete(id)
-  return null
+  if (key) s.modelKeys.set(id, key)
+  else if (clear || env !== '') s.modelKeys.delete(id)
 }
 
 add('GET', /^\/api\/knowledge$/, (s, ctx) => {
@@ -458,8 +503,9 @@ add('POST', /^\/api\/resources$/, (s, ctx) => {
   // relies on that when it pre-generates one, and the duplicate refusal below
   // is only meaningful if the row keeps the id it was given.
   const id = body.id || nextId(s, 'resource')
-  const credentialError = applyModelCredential(s, id, body)
-  if (credentialError) return credentialError
+  const modelError = validateModelCredential(body)
+  if (modelError) return modelError
+  applyModelCredential(s, id, body)
   const row = {
     name: body.name || 'unnamed',
     kind: body.kind || 'custom',
@@ -481,8 +527,9 @@ add('PUT', /^\/api\/resources\/([^/]+)$/, (s, ctx, m) => {
   const at = s.fixtures.resources.findIndex((r) => r.id === m[1] || r.ID === m[1])
   if (at < 0) return code('resource_not_found', 404)
   const body = jsonBody(ctx)
-  const credentialError = applyModelCredential(s, m[1], body)
-  if (credentialError) return credentialError
+  const modelError = validateModelCredential(body)
+  if (modelError) return modelError
+  applyModelCredential(s, m[1], body)
   // Whole-record replacement, as agenthub's handler does it. Whatever the body
   // omits is gone afterwards — including `status`, which is why the workbench
   // must state it: an empty one would resolve to the namespace default and park

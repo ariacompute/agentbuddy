@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 151 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 153 cases.
 
 ## Architecture
 
@@ -94,7 +94,7 @@ make e2e-tools  # skips if already installed; no repeated network
 make e2e-build
 
 # Server-contract only (no Rust toolchain / WebDriver needed):
-# stub-contract + cross-repo-contract, 20 cases.
+# stub-contract + cross-repo-contract, 22 cases.
 make e2e-contract
 
 # Real agenthub, error contract only (no desktop binary / WebDriver needed):
@@ -150,12 +150,12 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 151 cases)
+## Case matrix (16 specs / 153 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
-| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, model credential write semantics, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId`, model `api_key` stripped on write with `api_key_configured` / preserve / clear | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, contradictory model credentials 400 `invalid_kind_config`, error field names, limits |
-| `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; contradictory model credentials → 400 `invalid_kind_config`; all read `contract/error-contract.mjs` |
+| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, model credential write semantics, model descriptor validation, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId`, model `api_key` stripped on write with `api_key_configured` / preserve / clear | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, contradictory model credentials 400 `invalid_kind_config`, invalid model descriptors (non-http(s) endpoint, unknown `provider_mode`, bad `api_key_env`, missing endpoint) 400 `invalid_kind_config`, error field names, limits |
+| `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; contradictory model credentials and invalid model descriptors → 400 `invalid_kind_config`; all read `contract/error-contract.mjs` |
 | `connect` | F1 connect page, healthz probe, cert toggle, 13 languages / RTL, preferences | successful probe and saved address, 13-language table, `ar` sets `dir=rtl` | empty / invalid / unreachable address each with localized message |
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
 | `workbench` | F2/F15 agent cards, activity feed, pending approvals | approve / reject / view / new thread | empty state, 5xx banner |
@@ -362,8 +362,8 @@ If `tauri-driver` still fails to bind, its own stderr is echoed (and written to
 
 ## Acceptance
 
-1. `make e2e-contract` is green on any machine (20 contract cases run for real: 16 in
-   `stub-contract` + 4 in `cross-repo-contract`).
+1. `make e2e-contract` is green on any machine (22 contract cases run for real: 17 in
+   `stub-contract` + 5 in `cross-repo-contract`).
 2. The Linux CI `e2e` job passes all cases; `run.json`'s `status` is `finished` with
    `authoritative: true`. Because the job sets `E2E_REQUIRE_DESKTOP=1`, a preflight failure
    fails the job instead of skipping every desktop suite.

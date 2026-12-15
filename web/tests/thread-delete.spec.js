@@ -290,6 +290,21 @@ describe('ThreadListView — deleting', () => {
     expect(wrapper.vm.selected).toEqual(['th-1'])
   })
 
+  it('falls back to a localised message when a batch refusal has no sentence', async () => {
+    const { wrapper } = mountView()
+    await flushPromises()
+
+    deleteThread.mockReset().mockRejectedValue({ code: '418' })
+    await wrapper.find('.thread-checkall input').setValue(true)
+    await wrapper.findAll('.thread-check')[1].setValue(false)
+    await wrapper.findAll('.thread-check')[2].setValue(false)
+    await findButton(wrapper, 'Delete selected').trigger('click')
+    await clickDialogButton('Delete')
+
+    expect(wrapper.find('.banner-error').text()).toContain(errorMessage('internal_error'))
+    expect(wrapper.vm.selected).toEqual(['th-1'])
+  })
+
   it('treats a thread the server cannot see as already gone', async () => {
     const { wrapper } = mountView()
     await flushPromises()
@@ -497,6 +512,20 @@ describe('ThreadView — clearing the conversation', () => {
     expect(document.body.textContent).toContain(errorMessage('forbidden'))
     expect(clearThreadMessages).toHaveBeenCalledTimes(1)
     expect(document.querySelector('.dialog-foot .btn-danger').disabled).toBe(false)
+  })
+
+  it('falls back to a localised message when a clear refusal has no sentence', async () => {
+    withMessages()
+    clearThreadMessages.mockRejectedValueOnce({ code: '418' })
+    const { wrapper } = mountThreadView()
+    await flushPromises()
+
+    await findButton(wrapper, 'Clear messages').trigger('click')
+    await clickDialogButton('Delete')
+
+    expect(wrapper.findAll('.msg')).toHaveLength(2)
+    expect(document.querySelector('.dialog-backdrop')).not.toBeNull()
+    expect(document.body.textContent).toContain(errorMessage('internal_error'))
   })
 
   it('does not send the same clear twice while one is in flight', async () => {

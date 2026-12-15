@@ -114,6 +114,78 @@ describe('OrgView model creation', () => {
     })
   })
 
+  it('drops a typed direct key when the provider mode switches back to mock', async () => {
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    await chooseModel(wrapper)
+    await wrapper.find('#resource-provider-mode').setValue('openai_compatible')
+    await nextTick()
+    await wrapper.find('#resource-auth-mode').setValue('direct')
+    await nextTick()
+    await wrapper.find('#resource-name').setValue('mock-after-key')
+    await wrapper.find('#resource-endpoint').setValue('https://api.example/v1')
+    await wrapper.find('#resource-api-key').setValue('sk-typed')
+    await wrapper.find('#resource-provider-mode').setValue('mock')
+    await nextTick()
+
+    expect(wrapper.find('#resource-api-key').exists()).toBe(false)
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await flushPromises()
+    expect(createResource).toHaveBeenCalledWith({
+      kind: 'model',
+      name: 'mock-after-key',
+      display_name: 'mock-after-key',
+      version: '',
+      endpoint: 'https://api.example/v1',
+      kind_config: {
+        model: { provider_mode: 'mock', endpoint: 'https://api.example/v1' },
+      },
+    })
+  })
+
+  it('rejects a non-http endpoint and a bad environment variable name before posting', async () => {
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    await chooseModel(wrapper)
+    await wrapper.find('#resource-provider-mode').setValue('openai_compatible')
+    await nextTick()
+    await wrapper.find('#resource-name').setValue('bad-endpoint')
+    await wrapper.find('#resource-endpoint').setValue('api.example.test/v1')
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await nextTick()
+
+    expect(createResource).not.toHaveBeenCalled()
+    expect(wrapper.find('#field-error-model-endpoint').text())
+      .toBe('Enter a full http:// or https:// address.')
+    expect(wrapper.find('.validation-summary').text()).toBe('Please correct the highlighted fields.')
+    expect(wrapper.find('#resource-endpoint').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('#resource-endpoint').attributes('aria-describedby'))
+      .toBe('field-error-model-endpoint')
+    expect(document.activeElement.id).toBe('resource-endpoint')
+
+    await wrapper.find('#resource-endpoint').setValue('https://api.example.test/v1')
+    await wrapper.find('#resource-api-key-env').setValue('not a var!')
+    await nextTick()
+    expect(wrapper.find('#field-error-model-api-key-env').text())
+      .toBe('Use letters, digits and underscores only, and do not start with a digit.')
+    expect(wrapper.find('#resource-api-key-env').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('#resource-api-key-env').attributes('aria-describedby'))
+      .toBe('field-error-model-api-key-env')
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await nextTick()
+    expect(createResource).not.toHaveBeenCalled()
+    expect(document.activeElement.id).toBe('resource-api-key-env')
+
+    await wrapper.find('#resource-api-key-env').setValue('OPENAI_API_KEY')
+    await nextTick()
+    expect(wrapper.find('.validation-summary').exists()).toBe(false)
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await flushPromises()
+    expect(createResource).toHaveBeenCalledTimes(1)
+  })
+
   it('marks and checks required fields for a direct API key before posting', async () => {
     const { wrapper } = mountWith(OrgView)
     await flushPromises()
@@ -336,6 +408,31 @@ describe('OrgView model editing', () => {
       endpoint: '',
       kind_config: { model: { provider_mode: 'mock' } },
     })
+  })
+
+  it('flags an unknown provider mode loaded from a record and focuses the select', async () => {
+    modelRows = [{ id: 'm-bogus', kind: 'model', name: 'odd', health: 'healthy' }]
+    getResource.mockResolvedValue({
+      id: 'm-bogus',
+      kind: 'model',
+      name: 'odd',
+      kind_config: { model: { provider_mode: 'bogus' } },
+    })
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    await buttonByText(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, 'Save').trigger('click')
+    await nextTick()
+
+    expect(updateResource).not.toHaveBeenCalled()
+    expect(wrapper.find('#field-error-model-provider-mode').text())
+      .toBe('Choose a supported provider mode.')
+    expect(wrapper.find('#resource-provider-mode').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('#resource-provider-mode').attributes('aria-describedby'))
+      .toBe('field-error-model-provider-mode')
+    expect(document.activeElement.id).toBe('resource-provider-mode')
   })
 
   it('reports load failures with localized copy and keeps the create form', async () => {

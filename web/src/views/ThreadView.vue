@@ -434,7 +434,7 @@ async function confirmClear() {
   try {
     const code = await workbench.clearThreadMessages(props.id)
     if (code) {
-      error.value = errorMessage(code)
+      error.value = errorMessage(code) || errorMessage('internal_error')
       return
     }
     messages.value = []
