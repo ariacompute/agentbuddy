@@ -66,7 +66,14 @@ interconnection platform.
   the assets tasks actually touch — hand-written SVG in 2D and three.js / WebGL
   in 3D (the 3D chunk loads on demand), with task flow, agent bindings, a 5s
   poll for tasks and their traces, a once-a-minute catalogue refresh, and live
-  task events on top.
+  task events on top. The catalogue's registration card also creates and edits
+  `kind=model` resources: mock or OpenAI-compatible provider mode, endpoint and
+  model id, with either an API-key environment variable name or a write-only
+  direct API key (a saved key is preserved when the key field is left blank on
+  edit, and can be cleared explicitly or by switching to the environment mode).
+  Required fields are checked before posting, and the model credential errors
+  `credential_encryption_unavailable` / `model_provider_credential_unavailable`
+  are localized in all 13 languages.
 - Automatic updates: GitHub and Gitee are probed in parallel and the fastest
   reachable mirror wins, with failover to the other. Checks run on startup and
   daily; the signed installer is matched to the local OS/CPU and a one-click

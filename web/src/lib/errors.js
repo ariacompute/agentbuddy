@@ -182,6 +182,8 @@ export const CODE_KEYS = {
   cli_command_not_allowed: 'cliCommandNotAllowed',
   model_provider_malformed: 'modelProviderMalformed',
   model_provider_unauthorized: 'modelProviderUnauthorized',
+  model_provider_credential_unavailable: 'modelProviderCredentialUnavailable',
+  credential_encryption_unavailable: 'credentialEncryptionUnavailable',
 }
 
 /** Returns the localised message for a machine readable code. */

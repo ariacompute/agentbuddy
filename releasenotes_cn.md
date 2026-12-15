@@ -106,6 +106,11 @@ agentbuddy 是 agenthub 的 Tauri v2 桌面客户端。它把 agenthub 工作台
   健康条读 `health`。搜索是服务端 `q` 加 250ms 防抖（一次按键不等于一次请求），改筛选或页大小
   回第一页，卸载时丢掉待发的那次；技能手册单独整份读取（`kind=skill&limit=0`）——按页的混合
   集合里「本页没有技能」不等于「没有技能」。
+- **模型资源配置**：组织页的注册卡片可新建与编辑 `kind=model` 资源：模拟或 OpenAI 兼容模式、
+  endpoint、model id，认证可选环境变量名或只写不回的直填 API 密钥。编辑先读完整记录再整体
+  保存并保留其余字段；留空密钥保留已存值，显式清除或切到环境变量模式会发送 `clear_api_key`。
+  提交前校验必填项并聚焦首个缺失输入，表单与枚举文案 13 语齐全；服务端新增的
+  `credential_encryption_unavailable` / `model_provider_credential_unavailable` 也已本地化。
 - **目录拓扑**：组织页的第二个标签把资源与任务的关系画成两种视图——手写 SVG 平面图与
   three.js（WebGL）立体图，WebGL 被拒时给出文字回退。`three` 在独立分块里按需加载，只看
   2D 的人不会下载它；挂载令牌让「加载途中 3D→2D→3D」丢弃过期的场景，而不是留下一个渲染器

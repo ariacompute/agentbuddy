@@ -135,6 +135,7 @@
 | F9.4 | **目录分页**：目录按服务端窗口读取（`?limit=25/50/100&offset=`，`limit=0` 为全量），翻页条只陈述服务端回报的 `total`（「x–y / 共 N」）；kind 页签用 `counts`（与 kind 过滤无关的全目录计数），健康汇总用 `health`；搜索走服务端 `q`，250ms 防抖，改筛选/页大小回第一页；空页（offset 越过结尾）照实显示 |
 | F9.5 | **批量读取**：`POST /api/resources/batch`（≤100 id，按请求顺序去重）把一页里引用的 `resourceId` 一次解析成名字（Tasks 列表），`missing` 中的 id 回落显示原 id（服务端的确定回答，不重试）；整次调用失败自动重试一次，仍失败则保留裸 id 并显示「名称暂不可用 + 重试」提示，批量失败不影响列表本身 |
 | F9.6 | **拓扑标签**：`/org` 页在原目录之上加「目录 / 拓扑」两个标签（不新增第 17 屏；拓扑标签 `v-if` 懒挂载，离开即停轮询、关 SSE）。口径是「任务活动 + agent 绑定」：in-use 为任务或其 span 触达的资源，并拉入**被用到**的 agent 所绑定的 mcp / skill（反向不展开）；全部资产为整份目录。flow 边取同一任务按 `startAt` 排序后的相邻 span（控制 span 无 `resourceId` 时跳过）；同 `from → to` 合并为一条边，flow 优先于 bind、状态取两端 span 中较差者、时间取最新；目录里已不存在的 id 不造节点。2D 为手写 SVG 六列固定泳道（几何来自纯函数 `layout2d()` / `edgePath()`）；3D 为 three.js / WebGL（`three@0.187.0`，`import()` 单独分包，2D 不加载；`WebGLRenderer` 不可用或场景构造失败即回退 2D 并说明）。数据 5s 单飞轮询，整份目录改成约每分钟重读一次；活跃任务经 `subscribeTaskEvents` 订阅：`task_span_update` 只重拉该任务 span，`task_status_update` 重拉任务列表并收敛订阅；已完成任务的 span 不重复拉取，任务轨迹每条只读一次（运行中由事件流推送），另有约每分钟一次兜底重读 |
+| F9.7 | **模型资源配置**：`/org` 目录页的注册卡片支持新建与编辑 `kind=model` 资源。`kind_config.model` 可配 `provider_mode`（`mock` / `openai_compatible`）、`endpoint`、`model_id`、环境变量名 `api_key_env`，或直填密钥 `api_key`；读接口只返回派生的 `api_key_configured`，不回传密钥。编辑前先 `GET /api/resources/{id}` 取完整 Entry，保存走 `PUT /api/resources/{id}` 并保留其余字段（整体替换），新建走 `POST /api/resources`。密钥语义：直填模式留空表示保留已存密钥；切到环境变量模式时若已存密钥则带 `clear_api_key: true`；界面提供显式「清除已保存密钥」（`clear_api_key: true`）；输入新密钥即取消待清除标记，空白输入不发送 `api_key`，`api_key_configured` 等只读派生字段在提交前清洗。新建/编辑共用本地必填校验（名称；`openai_compatible` 的 endpoint；直填模式且无已存密钥时的 api_key），缺失时不发请求、聚焦首个缺失项并显示 13 语内联错误与汇总文案；编辑中禁用 kind 切换，取消恢复初始草稿。同一时间只允许一个新建或编辑请求在途（含编辑读取中的并发保护）。服务端返回的 `credential_encryption_unavailable`（未配置加密密钥）与 `model_provider_credential_unavailable`（已存密钥读取/解密失败）经 `server-errors-copy.js` 的 13 语文案本地化。表单规则集中在 `lib/model-config.js` 纯函数，新增文案在 `copy/ops-copy.js` / `copy/enums-copy.js`（13 语），触控目标 ≥44px、逻辑属性、单色令牌 |
 
 ## 2B. 融合标杆项目的扩展特性（F10–F18）
 
@@ -305,6 +306,8 @@
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/resources` | `resources:read` | 目录读：`kind`/`q`/`namespace`/`status`/`discoverable` + 分页窗口 `limit`（0..200，0=全量）、`offset`；回 `resources` / `counts` / `health` / `total` / `limit` / `offset`；无意义窗口 → 400 `bad_request`（F9.4） |
+| POST | `/api/resources` | `resources:write` | 新建资源；`kind=model` 时携带 `kind_config.model`（F9.7） |
+| PUT | `/api/resources/{id}` | `resources:write` | 整体替换资源记录（先 GET 再回传完整 Entry，保留未改字段并合并 `kind_config.model`）（F9.7 / F20.3） |
 | POST | `/api/resources/batch` | `resources:read` | 按 id 批量读（≤100，按请求顺序去重），回 `{resources, missing}`；不存在与不可见同落 `missing`（F9.5） |
 | GET | `/api/resources/{id}` | `resources:read` | 单个资源完整 Entry（F20 保存基准：`PUT` 是整体替换，必须先读） |
 | GET | `/api/resources/{id}/manual` | `resources:read` | 技能记录所指的 SKILL.md 原文：`{ resource_id, name, version, title, content, bytes, sha256 }`；无手册 / 非 skill / 不可见之外的情形：非 skill 400 `invalid_kind`，无手册或旧服务端 404 `not_found`，超过 256 KiB 413 `payload_too_large`，端点不可达 502 `resource_unreachable`（F9.2 / F20.7） |
@@ -383,15 +386,19 @@
 沙盒（F17）：`sandbox_disabled`、`sandbox_unsupported`、`sandbox_unknown_provider`、`sandbox_policy_denied`、
 `sandbox_timeout`、`sandbox_node_offline`、`sandbox_lease_lost`、`sandbox_limit_reached`。
 外壳（F18）：`proxy_unauthorized`、`proxy_origin_refused` 由代理直接返回，不进错误码表与文案表。
+模型凭据（F9.7 / M72）：`credential_encryption_unavailable`（服务端未配置加密密钥，503）、
+`model_provider_credential_unavailable`（已存模型 API 密钥读取或解密失败）。
 
-**码表对齐（M50）**：客户端 `CODE_KEYS` 现与 agenthub 的线上码表全量对齐，共 **131** 条 ——
-**127** 条来自 Go 常量 / `httputil.Code("…")` 字面量 / `internal/a2a` 的 `Msg*`（124 + 3），
+**码表对齐（M50 / M69 / M72）**：客户端 `CODE_KEYS` 现与 agenthub 的线上码表全量对齐，共 **135** 条 ——
+**131** 条来自 Go 常量 / `httputil.Code("…")` 字面量 / `internal/a2a` 的 `Msg*`（128 + 3；M69 补知识库 2 条，
+M72 补模型凭据 2 条），
 **2** 条只在中间件里以裸 JSON 写出（`rate_limited`、`csrf_origin_mismatch`），
 **2** 条是客户端兼容别名（`service_unavailable` 作测试里的「后端不可用」、`thread_not_found` 被批量删除
-读作「已经没了」，服务端都不发）。上一版漏掉的 **63** 条已补齐，覆盖账号与治理、备份与恢复、
+读作「已经没了」，服务端都不发）。M50 时上一版漏掉的 **63** 条已补齐，覆盖账号与治理、备份与恢复、
 目录校验、派发与 A2A 拒绝、适配器失败和 `sandbox_not_found`；其中 62 条的 13 语文案集中在
 `copy/server-errors-copy.js`，由 `withCopy` 折进 `errors`（`resource_already_exists` 复用既有的
-`resourceExists`）。服务端写的 `resource_already_exists` 取代了旧表里从未存在的 `resource_exists`；
+`resourceExists`）。M72 的 `credential_encryption_unavailable` / `model_provider_credential_unavailable`
+同样落在 `copy/server-errors-copy.js`（13 语）。服务端写的 `resource_already_exists` 取代了旧表里从未存在的 `resource_exists`；
 另删掉 5 个服务端从未发出的码（`database_down` / `invalid_endpoint` / `registration_closed` /
 `resource_not_discoverable` / `threads_unavailable`）。
 
@@ -572,6 +579,13 @@
    是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
    `make e2e-contract` 在 stub 上跑 16 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、
    起 PostgreSQL 并以 `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
+53. 模型资源配置（F9.7）：`/org` 的注册卡片可新建与编辑 `kind=model`（`mock` / `openai_compatible`），
+   必填项缺失时不发请求、聚焦首个缺失输入并显示 13 语内联与汇总文案；编辑先 GET 完整 Entry，
+   PUT 保留其余字段，直填密钥留空保留已存值、切环境变量模式/显式清除带 `clear_api_key`，
+   提交前清洗 `api_key_configured` 等只读字段；表单文案与枚举标签在 13 语下均不等于英文回落；
+   两个新错误码 `credential_encryption_unavailable` / `model_provider_credential_unavailable`
+   在 `errors.js` 与 `server-errors-copy.js` 中全量落地；`copy-fallback.spec.js`、
+   `copy-keys.spec.js`、接线守卫、样式守卫与 v8 覆盖率四项 100% 保持全绿。
 
 ## 7. 自动更新（F19）
 

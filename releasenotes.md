@@ -138,6 +138,16 @@ points it at, over a loopback proxy that rewrites `/api`, `/a2a`, `/healthz` and
   page-size change restarts at page one, unmounting drops a pending search, and the
   skill manuals are their own unwindowed read — a mixed page holding no skill is
   not "no skills registered".
+- **Model resource configuration**: the Org registration card creates and edits
+  `kind=model` resources — mock or OpenAI-compatible mode, endpoint, model id,
+  and either an API-key environment variable or a write-only direct API key.
+  Editing reads the full record first and preserves unrelated fields on save; a
+  blank key keeps the stored one, while the explicit clear button or switching
+  to the environment mode sends `clear_api_key`. Required fields are checked
+  before posting with focus moved to the first missing input, and the form and
+  enum copy is localized in all 13 languages. The new server codes
+  `credential_encryption_unavailable` and
+  `model_provider_credential_unavailable` are localized as well.
 - **Catalogue topology**: the Org page has a second tab that draws the resource
   and task graph two ways — a hand-written SVG layout and a three.js (WebGL)
   scene, plus a text fallback when the context is refused. `three` loads lazily in

@@ -85,13 +85,23 @@ desktop/
   E2E 量 `getBoundingClientRect()`）；焦点环 2px + 2px offset；`prefers-reduced-motion: reduce` 下禁全部动效。
 - **错误**：store 只存 `error.code`；文案经 `errors.js` + `copy/errors-copy.js` 本地化。
   新增错误码须登记三处（服务端 `httputil.Code*`、前端 `CODE_KEYS`、`errors-copy.js` 13 语）。
-  `CODE_KEYS` 与服务端码表**全量对齐**（133 条 = 129 个 Go 码/JSON-RPC 消息 + 2 个中间件裸 JSON 码
+  `CODE_KEYS` 与服务端码表**全量对齐**（135 条 = 131 个 Go 码/JSON-RPC 消息 + 2 个中间件裸 JSON 码
   `rate_limited`/`csrf_origin_mismatch` + 2 个兼容别名 `service_unavailable`/`thread_not_found`），
   服务端新增码时补对应 copy 表（`errors-copy.js` 或 `server-errors-copy.js`）的 13 语即可，不要再让界面落到机器码。
 - **目录分页**：`OrgView` 一页一个服务端窗口（`?limit=25/50/100&offset=`，`limit: 0` = 全量），
   只陈述服务端回报的 `total`/`counts`/`health`，不在客户端重算；搜索走服务端 `q` 并 250ms 防抖，
   改筛选或页大小回第一页，卸载清定时器。技能册是独立的一次 `kind=skill&limit=0` 读——按页的
   混合集合里「本页没有技能」不等于「没有技能」。
+- **模型资源配置**：`OrgView` 的注册卡片支持新建与编辑 `kind=model` 记录（表单规则集中在
+  `lib/model-config.js` 纯函数）。`kind_config.model` 支持 `provider_mode`（`mock` /
+  `openai_compatible`）、`endpoint`、`model_id`、`api_key_env` 与直填的 `api_key`；读接口只回
+  `api_key_configured`，不回密钥。编辑时留空密钥表示保留已存值、切到环境变量模式会在
+  `api_key_configured` 为真时带 `clear_api_key`、显式「清除已保存密钥」同样发 `clear_api_key`；
+  表单提交前清洗只读派生字段与失效凭证字段。必填项（名称；`openai_compatible` 的 endpoint；
+  直填模式且无已存密钥时的 api_key）在本地校验并聚焦首个缺失输入，错误文案走 13 语 copy 表；
+  服务端 `credential_encryption_unavailable` / `model_provider_credential_unavailable` 经
+  `server-errors-copy.js` 本地化。编辑前先 `GET /api/resources/{id}` 取完整记录，`PUT` 保留
+  其余字段；同一时间只允许一个新建/编辑请求在途。
 - **批量取名**：一页里引用的 `resourceId` 用一次 `POST /api/resources/batch`（≤100 id）解析成名字，
   `missing` 与整个批量失败都回落显示原 id；`TaskCard` 的 `label` 是可选入参，不传即旧行为。
 - **SSE 订阅先关旧 `EventSource`**：`subscribeThreadEvents` / `subscribeTaskEvents` 在 `connect()`
@@ -119,8 +129,8 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（45 个 spec、**1236** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（15825 条语句、3127–3128 个分支、631 个函数、15825 行；
+  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1253** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（16221 条语句、3290–3291 个分支、658 个函数、16221 行；
   分支写区间而不是单值：本机并行 / 串行实测均为 3128，机器与并发度不同会有 ±1 浮动；
   门禁只钉四项 100%，数字仅作量级记录）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：

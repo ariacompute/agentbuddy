@@ -1,17 +1,31 @@
 <script setup>
 import { reactive, ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { listResources, createResource } from '../lib/api.js'
+import { listResources, createResource, getResource, updateResource } from '../lib/api.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useCopy } from '../lib/use-copy.js'
 import { enumLabel } from '../lib/use-copy.js'
 import { formatBytes, formatDuration, resourceLabel } from '../lib/format.js'
 import { errorMessage } from '../lib/errors.js'
+import {
+  FIELD_INPUT_IDS,
+  MODEL_AUTH_MODES,
+  PROVIDER_MODES,
+  buildModelKindConfig,
+  clearModelApiKey,
+  fieldErrorId,
+  initialModelAuthMode,
+  missingRequiredFields,
+  requiredFieldPaths,
+  switchModelAuthMode,
+  withModelApiKey,
+} from '../lib/model-config.js'
 import PersonaAvatar from '../components/PersonaAvatar.vue'
 import SkillManualPanel from '../components/SkillManualPanel.vue'
 import TopologyPanel from '../components/TopologyPanel.vue'
 
 const { t } = useCopy('org')
 const { t: to } = useCopy('ops')
+const { t: ts } = useCopy('shell')
 const workbench = useWorkbenchStore()
 
 // The catalogue is the default view; the topology tab is mounted lazily so its
@@ -39,9 +53,36 @@ const kinds = ['model', 'agent', 'mcp', 'skill', 'cli', 'custom']
 // curl. The catalogue is the console's front door; it should not be the one place
 // that needs a terminal.
 const form = reactive({ kind: 'agent', name: '', version: '', endpoint: '' })
+// Model descriptors are edited as one object so create and edit share the same
+// write-only API key rules; the auth mode is UI state, not stored config.
+const modelConfig = ref({ provider_mode: 'mock' })
+const modelAuthMode = ref('env')
+const editingEntry = ref(null)
+const editingId = ref('')
 const creating = ref(false)
 const created = ref('')
 const formError = ref('')
+const showValidation = ref(false)
+
+const providerMode = computed(() => modelConfig.value.provider_mode || 'mock')
+const savedKeyPrompt = computed(() =>
+  Boolean(modelConfig.value.api_key_configured && !modelConfig.value.clear_api_key),
+)
+const requiredFields = computed(() => {
+  const out = {}
+  for (const path of requiredFieldPaths(form, modelConfig.value, modelAuthMode.value)) out[path] = true
+  return out
+})
+const missingFields = computed(() =>
+  missingRequiredFields(form, modelConfig.value, modelAuthMode.value),
+)
+const fieldErrors = computed(() => {
+  const out = {}
+  if (!showValidation.value) return out
+  for (const path of missingFields.value) out[path] = true
+  return out
+})
+const hasValidationErrors = computed(() => Object.keys(fieldErrors.value).length > 0)
 
 /** Applies one page. A server that predates paging answers without `total`, and
  *  then the page it sent is the whole catalogue it has. */
@@ -84,25 +125,121 @@ async function loadSkills() {
   }
 }
 
+function setModelField(field, value) {
+  const next = { ...modelConfig.value }
+  if (value === '') delete next[field]
+  else next[field] = value
+  modelConfig.value = next
+}
+
+function switchAuth(next) {
+  if (next === modelAuthMode.value) return
+  modelAuthMode.value = next
+  modelConfig.value = switchModelAuthMode(modelConfig.value, next)
+}
+
+function onApiKeyInput(value) {
+  modelConfig.value = withModelApiKey(modelConfig.value, value)
+}
+
+function onClearApiKey() {
+  modelConfig.value = clearModelApiKey(modelConfig.value)
+}
+
+function focusField(path) {
+  const target = document.getElementById(FIELD_INPUT_IDS[path])
+  if (target) target.focus()
+}
+
+function resetDraft() {
+  form.name = ''
+  form.version = ''
+  form.endpoint = ''
+  modelConfig.value = { provider_mode: 'mock' }
+  modelAuthMode.value = 'env'
+  editingEntry.value = null
+  showValidation.value = false
+}
+
+function cancelEdit() {
+  resetDraft()
+  formError.value = ''
+  created.value = ''
+}
+
+async function startEdit(resource) {
+  if (creating.value || editingId.value) return
+  editingId.value = resource.id
+  formError.value = ''
+  created.value = ''
+  showValidation.value = false
+  try {
+    const record = await getResource(resource.id)
+    const model = { ...(record.kind_config?.model || {}) }
+    editingEntry.value = record
+    form.kind = record.kind || 'model'
+    form.name = record.name || ''
+    form.version = record.version || ''
+    form.endpoint = record.endpoint || model.endpoint || ''
+    modelConfig.value = model
+    modelAuthMode.value = initialModelAuthMode(model)
+  } catch (e) {
+    formError.value = errorMessage(e.code) || e.message
+  } finally {
+    editingId.value = ''
+  }
+}
+
+function buildCreatePayload(name) {
+  const body = {
+    kind: form.kind,
+    name,
+    display_name: name,
+    version: form.version.trim(),
+    endpoint: form.endpoint.trim(),
+  }
+  if (form.kind === 'model') {
+    body.kind_config = buildModelKindConfig(modelConfig.value, form, modelAuthMode.value)
+  }
+  return body
+}
+
+function buildUpdatePayload(entry, name) {
+  return {
+    ...entry,
+    kind: form.kind,
+    name,
+    display_name: entry.display_name || name,
+    version: form.version.trim(),
+    endpoint: form.endpoint.trim(),
+    kind_config: {
+      ...(entry.kind_config || {}),
+      model: buildModelKindConfig(modelConfig.value, form, modelAuthMode.value).model,
+    },
+  }
+}
+
 async function submit() {
-  if (!form.name.trim() || creating.value) return
+  if (creating.value) return
+  const missing = missingFields.value
+  if (missing.length) {
+    showValidation.value = true
+    focusField(missing[0])
+    return
+  }
+  const name = form.name.trim()
+  const editing = editingEntry.value
   creating.value = true
   formError.value = ''
   created.value = ''
   try {
-    const entry = await createResource({
-      kind: form.kind,
-      name: form.name.trim(),
-      display_name: form.name.trim(),
-      version: form.version.trim(),
-      endpoint: form.endpoint.trim(),
-    })
-    created.value = entry?.id || form.name.trim()
-    form.name = ''
-    form.version = ''
-    form.endpoint = ''
+    const entry = editing
+      ? await updateResource(editing.id, buildUpdatePayload(editing, name))
+      : await createResource(buildCreatePayload(name))
+    created.value = entry?.id || name
+    resetDraft()
     await load()
-    await loadSkills()
+    if (!editing) await loadSkills()
   } catch (e) {
     formError.value = errorMessage(e.code) || e.message
   } finally {
@@ -241,33 +378,171 @@ onMounted(() => {
     <template v-if="tab === 'catalog'">
 
     <section class="card stack">
-      <h2 class="card-title">{{ to('resourceTitle') }}</h2>
+      <h2 class="card-title">{{ editingEntry ? to('resourceEditTitle') : to('resourceTitle') }}</h2>
       <div class="grid grid-2" style="gap:12px">
         <label class="field">
           <span>{{ to('resourceKind') }}</span>
-          <select v-model="form.kind">
+          <select v-model="form.kind" :disabled="Boolean(editingEntry)">
             <option v-for="k in kinds" :key="k" :value="k">{{ enumLabel('kind', k) }}</option>
           </select>
         </label>
         <label class="field">
-          <span>{{ to('resourceName') }}</span>
-          <input v-model="form.name" type="text" placeholder="my-agent" />
+          <span>
+            {{ to('resourceName') }}
+            <span class="required-mark" aria-hidden="true">*</span>
+            <span class="sr-only">{{ to('resourceRequired') }}</span>
+          </span>
+          <input
+            id="resource-name"
+            v-model="form.name"
+            type="text"
+            placeholder="my-agent"
+            aria-required="true"
+            :aria-invalid="fieldErrors.name ? 'true' : undefined"
+            :aria-describedby="fieldErrors.name ? fieldErrorId('name') : undefined"
+          />
+          <p v-if="fieldErrors.name" :id="fieldErrorId('name')" class="field-error" role="alert">
+            {{ to('resourceRequired') }}
+          </p>
         </label>
         <label class="field">
           <span>{{ to('resourceVersion') }}</span>
           <input v-model="form.version" type="text" placeholder="1.0.0" />
         </label>
         <label class="field">
-          <span>{{ to('resourceEndpoint') }}</span>
-          <input v-model="form.endpoint" type="text" placeholder="https://" />
+          <span>
+            {{ to('resourceEndpoint') }}
+            <template v-if="requiredFields['model.endpoint']">
+              <span class="required-mark" aria-hidden="true">*</span>
+              <span class="sr-only">{{ to('resourceRequired') }}</span>
+            </template>
+          </span>
+          <input
+            id="resource-endpoint"
+            v-model="form.endpoint"
+            type="text"
+            placeholder="https://"
+            :aria-required="requiredFields['model.endpoint'] ? 'true' : undefined"
+            :aria-invalid="fieldErrors['model.endpoint'] ? 'true' : undefined"
+            :aria-describedby="fieldErrors['model.endpoint'] ? fieldErrorId('model.endpoint') : undefined"
+          />
+          <p
+            v-if="fieldErrors['model.endpoint']"
+            :id="fieldErrorId('model.endpoint')"
+            class="field-error"
+            role="alert"
+          >
+            {{ to('resourceRequired') }}
+          </p>
         </label>
       </div>
-      <div class="row" style="gap:10px">
-        <button class="btn btn-sm" :disabled="!form.name.trim() || creating" @click="submit">
-          {{ to('resourceCreate') }}
+
+      <div v-if="form.kind === 'model'" class="stack" style="gap:12px">
+        <h3>{{ to('resourceModelTitle') }}</h3>
+        <div class="grid grid-2" style="gap:12px">
+          <label class="field">
+            <span>{{ to('resourceProviderMode') }}</span>
+            <select
+              id="resource-provider-mode"
+              :value="providerMode"
+              @change="setModelField('provider_mode', $event.target.value)"
+            >
+              <option v-for="m in PROVIDER_MODES" :key="m" :value="m">{{ enumLabel('providerMode', m) }}</option>
+            </select>
+          </label>
+          <template v-if="providerMode === 'openai_compatible'">
+            <label class="field">
+              <span>{{ to('resourceModelId') }}</span>
+              <input
+                id="resource-model-id"
+                type="text"
+                placeholder="gpt-4o-mini"
+                :value="modelConfig.model_id ?? ''"
+                @input="setModelField('model_id', $event.target.value)"
+              />
+            </label>
+            <label class="field">
+              <span>{{ to('resourceAuthMode') }}</span>
+              <select
+                id="resource-auth-mode"
+                :value="modelAuthMode"
+                @change="switchAuth($event.target.value)"
+              >
+                <option v-for="a in MODEL_AUTH_MODES" :key="a" :value="a">
+                  {{ a === 'env' ? to('resourceAuthEnv') : to('resourceAuthDirect') }}
+                </option>
+              </select>
+            </label>
+            <label v-if="modelAuthMode === 'env'" class="field">
+              <span>{{ to('resourceAuthEnv') }}</span>
+              <input
+                id="resource-api-key-env"
+                type="text"
+                placeholder="OPENAI_API_KEY"
+                :value="modelConfig.api_key_env ?? ''"
+                @input="setModelField('api_key_env', $event.target.value)"
+              />
+            </label>
+            <div v-else class="field">
+              <label for="resource-api-key">
+                {{ to('resourceApiKey') }}
+                <span v-if="requiredFields['model.api_key']" class="required-mark" aria-hidden="true">*</span>
+                <span v-if="requiredFields['model.api_key']" class="sr-only">{{ to('resourceRequired') }}</span>
+              </label>
+              <input
+                id="resource-api-key"
+                type="password"
+                autocomplete="new-password"
+                spellcheck="false"
+                :placeholder="savedKeyPrompt ? to('resourceApiKeySavedPlaceholder') : to('resourceApiKeyPlaceholder')"
+                :value="modelConfig.api_key ?? ''"
+                :aria-required="requiredFields['model.api_key'] ? 'true' : undefined"
+                :aria-invalid="fieldErrors['model.api_key'] ? 'true' : undefined"
+                :aria-describedby="fieldErrors['model.api_key'] ? fieldErrorId('model.api_key') : undefined"
+                @input="onApiKeyInput($event.target.value)"
+              />
+              <p class="muted" style="font-size:11px">{{ to('resourceApiKeyHint') }}</p>
+              <p
+                v-if="fieldErrors['model.api_key']"
+                :id="fieldErrorId('model.api_key')"
+                class="field-error"
+                role="alert"
+              >
+                {{ to('resourceRequired') }}
+              </p>
+              <button
+                v-if="savedKeyPrompt"
+                class="btn btn-ghost btn-sm"
+                type="button"
+                @click="onClearApiKey"
+              >
+                {{ to('resourceApiKeyClear') }}
+              </button>
+              <p v-if="modelConfig.clear_api_key" class="muted" style="font-size:11px">
+                {{ to('resourceApiKeyClearPending') }}
+              </p>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="row row-wrap" style="gap:10px">
+        <button class="btn btn-sm" :disabled="creating" @click="submit">
+          {{ editingEntry ? ts('actionSave') : to('resourceCreate') }}
+        </button>
+        <button
+          v-if="editingEntry"
+          class="btn btn-ghost btn-sm"
+          :disabled="creating"
+          @click="cancelEdit"
+        >
+          {{ ts('actionCancel') }}
         </button>
         <span v-if="created" class="muted" style="font-size:12px">{{ to('resourceNew') }}: <code class="mono">{{ created }}</code></span>
       </div>
+      <p v-if="hasValidationErrors" class="field-error validation-summary" role="alert">
+        {{ to('resourceRequiredSummary') }}
+      </p>
       <p v-if="formError" class="muted" style="font-size:12px">{{ formError }}</p>
     </section>
 
@@ -327,6 +602,16 @@ onMounted(() => {
               <PersonaAvatar :persona="r.persona" :name="resourceLabel(r)" :size="26" />
               <span class="truncate">{{ resourceLabel(r) }}</span>
               <span class="spacer" />
+              <button
+                v-if="kind === 'model'"
+                class="btn btn-ghost btn-sm"
+                type="button"
+                :disabled="Boolean(editingId) || creating"
+                :aria-label="`${ts('actionEdit')} ${resourceLabel(r)}`"
+                @click="startEdit(r)"
+              >
+                {{ ts('actionEdit') }}
+              </button>
               <span class="chip">{{ enumLabel('health', r.health?.status || r.health) }}</span>
             </div>
           </div>

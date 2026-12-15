@@ -3125,3 +3125,35 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | E2E 卫生 | 三轮结束 `nativeDriverPortReleased: true`、4445 已释放；临时截图写到 `/tmp/ab-e2e-shots`，仓库 `screenshots/` 保持本轮重拍的 32 张。 |
 
 - 提交 / 标签：本轮只落工作树改动，尚未提交或打标签；按评估的发布清单，需先提交 32 张图与代码，再打下一个标签。
+
+## M72 — 模型资源配置与模型凭据错误码（2026-12-15）
+
+### 1. 要求
+
+1. 镜像 agenthub 新增的两个模型凭据错误码 `credential_encryption_unavailable` /
+   `model_provider_credential_unavailable`：补 `CODE_KEYS`、13 语文案与文档计数。
+2. agentbuddy 也能配置模型资源：在「组织」页的注册卡片新建与编辑 `kind=model` 记录
+   （模式 / endpoint / model id / 环境变量名或直填 API 密钥），含本地必填校验与密钥保留/清除语义。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| 错误码 | `web/src/lib/errors.js` 的 `CODE_KEYS` 133 → **135**，登记 `credentialEncryptionUnavailable` / `modelProviderCredentialUnavailable`。 |
+| 13 语文案 | `web/src/lib/copy/server-errors-copy.js` 13 个语言块各补两条模型凭据错误文案；`copy-fallback.spec.js` 校验非英语不等于英文回落。 |
+| 表单规则 | 新增 `web/src/lib/model-config.js` 纯函数：provider/auth 模式枚举、必填项推导、API 密钥设置/清除、切换认证模式、提交前清洗（省略只读 `api_key_configured`、丢弃非当前认证模式字段、空白密钥不发送、无意义 `clear_api_key: false` 丢弃）与 `kind_config.model` 组装。 |
+| 模型表单 | `web/src/views/OrgView.vue`：`kind=model` 时展示模型区块（`provider_mode`：`mock` / `openai_compatible`；兼容模式可填 `model_id`、认证方式 `env` / `direct`、环境变量名或密码型 API 密钥），编辑模式读 `GET /api/resources/{id}` 回显完整记录、保存走 `PUT` 并保留其余字段；名称/兼容模式 endpoint/直填模式无已存密钥时的 api_key 必填，缺失时不发请求、聚焦首个缺失输入并显示 13 语内联与汇总文案；提交按钮不再因名称为空而禁用，由校验统一拦截。模型行提供「编辑」按钮，同屏只允许一个新建/编辑请求在途。 |
+| 密钥语义 | 编辑时直填密钥留空保留已存密钥；切到环境变量模式且已存密钥时带 `clear_api_key: true`；「清除已保存密钥」显式带 `clear_api_key: true` 并提示保存后生效；重新输入密钥取消待清除标记。 |
+| 文案 / 枚举 | `web/src/lib/copy/ops-copy.js` 13 语新增 15 个资源表单键；`web/src/lib/copy/enums-copy.js` 新增 `providerMode` 枚举分组（13 语）；`web/src/style.css` 补必填星号、sr-only、内联错误、无效边框与汇总提示（中性令牌、逻辑属性）。 |
+| 文档 | `AGENTS.md` 码表计数 133 → **135**（129 → 131 个 Go 码/JSON-RPC 消息），补模型资源配置说明，web 基线更新为 47 spec / 1253 用例；`requirements.md` 新增 F9.7、资源 POST/PUT 端点行、两个机器码与码表对齐 135 计数、验收第 53 条；`README.md` / `README_cn.md` 补组织页模型资源配置说明。 |
+| 用例 | 新增 `web/tests/model-config.spec.js`（纯函数规则）与 `web/tests/org-model.spec.js`（OrgView 新建/编辑、必填校验与焦点、密钥保留/清除/切换、旧记录与裸记录、取消、加载失败、并发守卫、同模式切换与缺失焦点目标）。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && vitest run`（Node 22.24） | **47 spec / 1253 用例全绿** |
+| `bun run test:coverage` | exit 0；四项 **100%**（16221 语句 / 3291 分支 / 658 函数 / 16221 行） |
+| `cd web && bun run build` | 通过；主 JS 734.19 kB（gzip 276.38）、CSS 42.84 kB、three 753.47 kB |
+| 13 语键集 | `copy-fallback.spec.js` / `copy-keys.spec.js` / `enums-copy.spec.js` 全绿；新增 `providerMode` 分组在 13 语齐备且不回落英文 |
+| 样式守卫 | `tests/style.spec.js` 随全量套件通过（单色、逻辑属性、触控目标） |
