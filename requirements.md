@@ -575,16 +575,20 @@ M72 补模型凭据 2 条），
    包不完整（`unresolved` / `missing`）只提示、不禁用下发。
 52. 跨仓库错误契约（F20 / F18）：e2e stub 与真实 agenthub 对同一拒绝给同一状态码与机器码——
    非 agent 的 `GET/POST /api/resources/{id}/distribution` 回 400 `invalid_kind`，未知 / 不可见回
-   404 `not_found`，重复 id 的创建回 400 `resource_already_exists`；`desktop/e2e/contract/error-contract.mjs`
+   404 `not_found`，重复 id 的创建回 400 `resource_already_exists`，矛盾的模型凭据组合回
+   400 `invalid_kind_config`；`desktop/e2e/contract/error-contract.mjs`
    是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
-   `make e2e-contract` 在 stub 上跑 16 条，CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`、
-   起 PostgreSQL 并以 `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
+   `make e2e-contract` 在 stub 上跑 20 条（`stub-contract` 16 + `cross-repo-contract` 4），CI 的
+   `contract-live` job 检出 `ariacompute/agenthub@main`、起 PostgreSQL 并以
+   `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
 53. 模型资源配置（F9.7）：`/org` 的注册卡片可新建与编辑 `kind=model`（`mock` / `openai_compatible`），
    必填项缺失时不发请求、聚焦首个缺失输入并显示 13 语内联与汇总文案；编辑先 GET 完整 Entry，
    PUT 保留其余字段，直填密钥留空保留已存值、切环境变量模式/显式清除带 `clear_api_key`，
    提交前清洗 `api_key_configured` 等只读字段；表单文案与枚举标签在 13 语下均不等于英文回落；
    两个新错误码 `credential_encryption_unavailable` / `model_provider_credential_unavailable`
-   在 `errors.js` 与 `server-errors-copy.js` 中全量落地；`copy-fallback.spec.js`、
+   在 `errors.js` 与 `server-errors-copy.js` 中全量落地；桌面 E2E 覆盖模型资源新建/编辑保留密钥/
+   显式清除与本地化凭据错误（`credential_encryption_unavailable`），stub 契约与跨仓库契约覆盖
+   密钥只写剥离、`api_key_configured` 派生及矛盾组合 `invalid_kind_config`；`copy-fallback.spec.js`、
    `copy-keys.spec.js`、接线守卫、样式守卫与 v8 覆盖率四项 100% 保持全绿。
 
 ## 7. 自动更新（F19）

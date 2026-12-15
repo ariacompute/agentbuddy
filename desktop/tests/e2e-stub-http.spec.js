@@ -574,6 +574,130 @@ describe('knowledge and resources', () => {
     const replaced = await call('PUT', '/api/resources/resource-2', { body: { name: 'renamed', kind: 'skill', status: 'approved' } })
     expect(replaced.json).toMatchObject({ id: 'resource-2', name: 'renamed', status: 'approved' })
     expect(stub.state.fixtures.resources.find((r) => r.id === 'resource-2')).not.toHaveProperty('capabilities')
+
+    // A non-model kind_config is stored untouched; only model credentials are
+    // stripped and derived.
+    const agent = await call('PUT', '/api/resources/resource-1', {
+      body: { kind: 'agent', name: 'planner', kind_config: { agent: { mcp: [] } } },
+    })
+    expect(agent.json.kind_config).toEqual({ agent: { mcp: [] } })
+  })
+
+  it('keeps model credentials write-only and derives the configured flag', async () => {
+    const created = await call('POST', '/api/resources', {
+      body: {
+        kind: 'model', name: 'gpt', version: '1', endpoint: 'https://model.test/v1',
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible', endpoint: 'https://model.test/v1',
+            model_id: 'gpt', api_key: ' sk-secret-one ',
+          },
+        },
+      },
+    })
+    expect(created.status).toBe(200)
+    const id = created.json.id
+    expect(id).toMatch(/^resource-\d+$/)
+    expect(created.json.kind_config.model).toEqual({
+      provider_mode: 'openai_compatible', endpoint: 'https://model.test/v1',
+      model_id: 'gpt', api_key_configured: true,
+    })
+    expect(created.json.kind_config.model.api_key).toBeUndefined()
+    expect(stub.state.modelKeys.get(id)).toBe('sk-secret-one')
+    expect(stub.state.fixtures.resources.find((r) => r.id === id).kind_config.model).toEqual({
+      provider_mode: 'openai_compatible', endpoint: 'https://model.test/v1', model_id: 'gpt',
+    })
+
+    const single = await call('GET', `/api/resources/${id}`)
+    expect(single.json.kind_config.model.api_key_configured).toBe(true)
+    expect(JSON.stringify(single.json)).not.toContain('sk-secret-one')
+    const listed = await call('GET', '/api/resources?kind=model')
+    const listedRow = listed.json.resources.find((r) => r.id === id)
+    expect(listedRow.kind_config.model.api_key_configured).toBe(true)
+    expect(listedRow.kind_config.model.api_key).toBeUndefined()
+    const batch = await call('POST', '/api/resources/batch', { body: { ids: [id] } })
+    expect(batch.json.resources[0].kind_config.model.api_key_configured).toBe(true)
+
+    const model = (patch) => ({
+      body: {
+        kind: 'model', name: 'gpt',
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible', endpoint: 'https://model.test/v1',
+            model_id: 'gpt-2', ...patch,
+          },
+        },
+      },
+    })
+
+    // Blank and whitespace-only edits leave the stored key alone.
+    for (const patch of [{}, { api_key: '   ' }]) {
+      const saved = await call('PUT', `/api/resources/${id}`, model(patch))
+      expect(saved.json.kind_config.model).toMatchObject({ model_id: 'gpt-2', api_key_configured: true })
+      expect(stub.state.modelKeys.get(id)).toBe('sk-secret-one')
+    }
+
+    // A new key replaces the old one.
+    const replaced = await call('PUT', `/api/resources/${id}`, model({ api_key: 'sk-secret-two' }))
+    expect(replaced.json.kind_config.model.api_key_configured).toBe(true)
+    expect(stub.state.modelKeys.get(id)).toBe('sk-secret-two')
+
+    // Switching to an environment variable clears the direct key.
+    const env = await call('PUT', `/api/resources/${id}`, model({ api_key_env: 'OPENAI_API_KEY' }))
+    expect(env.json.kind_config.model.api_key_env).toBe('OPENAI_API_KEY')
+    expect(env.json.kind_config.model.api_key_configured).toBeUndefined()
+    expect(stub.state.modelKeys.has(id)).toBe(false)
+
+    // Clearing explicitly removes a stored key without naming an env var.
+    await call('PUT', `/api/resources/${id}`, model({ api_key: 'sk-secret-three' }))
+    const cleared = await call('PUT', `/api/resources/${id}`, model({ clear_api_key: true }))
+    expect(cleared.json.kind_config.model.api_key_configured).toBeUndefined()
+    expect(stub.state.modelKeys.has(id)).toBe(false)
+  })
+
+  it('refuses unusable model credentials as invalid_kind_config and preserves saved keys', async () => {
+    const openai = {
+      provider_mode: 'openai_compatible',
+      endpoint: 'https://model.test/v1',
+      model_id: 'gpt',
+    }
+    const bad = [
+      { api_key: 'sk', api_key_env: 'OPENAI_API_KEY' },
+      { provider_mode: 'mock', api_key: 'sk' },
+      { provider_mode: undefined, api_key: 'sk' },
+      { api_key: 'sk', clear_api_key: true },
+      { api_key: 'a'.repeat(4097) },
+    ]
+    for (const [index, patch] of bad.entries()) {
+      const id = `bad-model-${index}`
+      const res = await call('POST', '/api/resources', {
+        body: { id, kind: 'model', name: 'bad', kind_config: { model: { ...openai, ...patch } } },
+      })
+      expect(res.status, `case ${index}`).toBe(400)
+      expect(res.json, `case ${index}`).toEqual({ code: 'invalid_kind_config' })
+      expect(JSON.stringify(res.json), `case ${index}`).not.toContain('sk')
+      expect(stub.state.fixtures.resources.some((r) => r.id === id)).toBe(false)
+    }
+
+    const created = await call('POST', '/api/resources', {
+      body: {
+        id: 'kept-key',
+        kind: 'model',
+        name: 'kept',
+        kind_config: { model: { ...openai, api_key: 'sk-kept' } },
+      },
+    })
+    expect(created.status).toBe(200)
+    const rejected = await call('PUT', '/api/resources/kept-key', {
+      body: {
+        kind: 'model', name: 'kept',
+        kind_config: { model: { ...openai, api_key: 'sk-bad', api_key_env: 'OPENAI_API_KEY' } },
+      },
+    })
+    expect(rejected.status).toBe(400)
+    expect(rejected.json).toEqual({ code: 'invalid_kind_config' })
+    expect(stub.state.modelKeys.get('kept-key')).toBe('sk-kept')
+    expect((await call('GET', '/api/resources/kept-key')).json.name).toBe('kept')
   })
 })
 

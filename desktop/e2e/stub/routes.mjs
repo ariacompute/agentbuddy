@@ -333,6 +333,47 @@ add('POST', /^\/api\/router\/passes$/, (s) => {
 
 // ---- Knowledge / resources ----------------------------------------------
 
+// Model credentials mirror agenthub's write-only contract: `api_key` is consumed
+// into an in-memory credential store, `clear_api_key` and `api_key_configured`
+// never persist in kind_config, and reads only reveal whether a saved key exists.
+const MAX_MODEL_API_KEY_LEN = 4096
+
+function presentResource(s, row) {
+  const config = row.kind_config
+  const model = config && config.model
+  if (!model) return row
+  const shaped = { ...model }
+  delete shaped.api_key
+  delete shaped.clear_api_key
+  delete shaped.api_key_configured
+  if (s.modelKeys.has(row.id)) shaped.api_key_configured = true
+  return { ...row, kind_config: { ...config, model: shaped } }
+}
+
+function applyModelCredential(s, id, body) {
+  const config = body.kind_config
+  const current = config && config.model
+  if (!current) return null
+  const model = { ...current }
+  const key = String(model.api_key ?? '').trim()
+  const clear = Boolean(model.clear_api_key)
+  const env = String(model.api_key_env ?? '').trim()
+  delete model.api_key
+  delete model.clear_api_key
+  delete model.api_key_configured
+  body.kind_config = { ...config, model }
+  if (key) {
+    const mode = model.provider_mode || 'mock'
+    if (clear || env !== '' || key.length > MAX_MODEL_API_KEY_LEN || mode !== 'openai_compatible') {
+      return code(ERROR_CONTRACT.invalidKindConfig.code, ERROR_CONTRACT.invalidKindConfig.status)
+    }
+    s.modelKeys.set(id, key)
+    return null
+  }
+  if (clear || env !== '') s.modelKeys.delete(id)
+  return null
+}
+
 add('GET', /^\/api\/knowledge$/, (s, ctx) => {
   const window = pageWindow(ctx.query)
   if (!window) return code('bad_request', 400)
@@ -380,7 +421,10 @@ add('GET', /^\/api\/resources$/, (s, ctx) => {
   const rows = kind ? searched.filter((row) => row.kind === kind) : searched
   // `limit: 0` is the server's whole-catalogue window, not an empty page.
   const page = limit > 0 ? rows.slice(offset, offset + limit) : rows.slice(offset)
-  return json({ resources: page, total: rows.length, counts, health })
+  return json({
+    resources: page.map((row) => presentResource(s, row)),
+    total: rows.length, counts, health,
+  })
 })
 // Named lookup for one page's referenced ids. Reading one row at a time meant a
 // task list with 25 agents made 25 requests, so the console asks once and the
@@ -398,7 +442,7 @@ add('POST', /^\/api\/resources\/batch$/, (s, ctx) => {
     if (!key || seen.has(key)) continue
     seen.add(key)
     const row = find(s.fixtures.resources, key)
-    if (row) resources.push(row)
+    if (row) resources.push(presentResource(s, row))
     else missing.push(key)
   }
   return json({ resources, missing })
@@ -413,23 +457,38 @@ add('POST', /^\/api\/resources$/, (s, ctx) => {
   // A client-supplied id is honoured, as agenthub's registry does; the console
   // relies on that when it pre-generates one, and the duplicate refusal below
   // is only meaningful if the row keeps the id it was given.
-  const row = { id: body.id || nextId(s, 'resource'), name: body.name || 'unnamed', kind: body.kind || 'custom', display_name: body.display_name || body.name || '', health: 'healthy', capabilities: [], persona: {} }
+  const id = body.id || nextId(s, 'resource')
+  const credentialError = applyModelCredential(s, id, body)
+  if (credentialError) return credentialError
+  const row = {
+    name: body.name || 'unnamed',
+    kind: body.kind || 'custom',
+    display_name: body.display_name || body.name || '',
+    health: 'healthy',
+    capabilities: [],
+    persona: {},
+    ...body,
+    id,
+  }
   s.fixtures.resources.push(row)
-  return json({ id: row.id })
+  return json(presentResource(s, row))
 })
 add('GET', /^\/api\/resources\/([^/]+)$/, (s, ctx, m) => {
   const row = find(s.fixtures.resources, m[1])
-  return row ? json(row) : code('resource_not_found', 404)
+  return row ? json(presentResource(s, row)) : code('resource_not_found', 404)
 })
 add('PUT', /^\/api\/resources\/([^/]+)$/, (s, ctx, m) => {
   const at = s.fixtures.resources.findIndex((r) => r.id === m[1] || r.ID === m[1])
   if (at < 0) return code('resource_not_found', 404)
+  const body = jsonBody(ctx)
+  const credentialError = applyModelCredential(s, m[1], body)
+  if (credentialError) return credentialError
   // Whole-record replacement, as agenthub's handler does it. Whatever the body
   // omits is gone afterwards — including `status`, which is why the workbench
   // must state it: an empty one would resolve to the namespace default and park
   // an approved agent back in review.
-  s.fixtures.resources[at] = { ...jsonBody(ctx), id: m[1] }
-  return json(s.fixtures.resources[at])
+  s.fixtures.resources[at] = { ...body, id: m[1] }
+  return json(presentResource(s, s.fixtures.resources[at]))
 })
 
 // ---- Abilities (F20): bindings, the resolved package, delivery -------------

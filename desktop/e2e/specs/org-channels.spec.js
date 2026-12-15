@@ -3,14 +3,27 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
   CSS, cancelDialog, click, clickCopy, confirmDialog, clickContaining, navigateHash,
-  pageText, remount, scrollToTop, step, waitForElement, waitForGone, waitForText, waitFor, tryFind, type,
+  pageFetch, pageText, remount, scrollToTop, step, waitForElement, waitForGone, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { ariaSelector, errorMessage, t } from '../driver/selectors.mjs'
 
 const { info, wd, proxy, reset, requests, fixtures } = e2eContext()
 
+async function selectValue(wd, selector, value) {
+  await wd.execute(`
+    const [selector, value] = arguments[0];
+    const el = document.querySelector(selector);
+    if (!el) throw new Error('select not found: ' + selector);
+    el.value = value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  `, [[selector, value]])
+}
+
 async function openOrg() {
-  await navigateHash(wd, '/org', info.timeoutMs)
+  // Always remount: navigating to the same hash keeps the component (and any
+  // draft left by an earlier case) alive.
+  await remount(wd, '/org', info.timeoutMs)
   await waitForElement(wd, CSS, '.org-grid, .empty', info.timeoutMs)
 }
 async function openTopology() {
@@ -54,6 +67,117 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
       await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
       await waitFor(async () => (await pageText(wd)).includes(errorMessage('internal_error')), 'resource error')
       await proxy.scenario('POST /api/resources', 'ok')
+    })
+  })
+
+  it.skipIf(!fixtures)('configures a model resource with a direct key, preserves it on edit and clears it', async () => {
+    await step(wd, 'org-model-config', async () => {
+      await openOrg()
+      await selectValue(wd, '.card.stack select', 'model')
+      await waitForElement(wd, CSS, '#resource-provider-mode', info.timeoutMs)
+      await selectValue(wd, '#resource-provider-mode', 'openai_compatible')
+      await selectValue(wd, '#resource-auth-mode', 'direct')
+      await waitForElement(wd, CSS, '#resource-api-key', info.timeoutMs)
+
+      // Validation stops the request and focuses the first missing input.
+      await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
+      await waitForText(wd, t('ops', 'resourceRequiredSummary'), info.timeoutMs)
+      await waitForElement(wd, CSS, '#field-error-name', info.timeoutMs)
+      await waitForElement(wd, CSS, '#field-error-model-endpoint', info.timeoutMs)
+      await waitForElement(wd, CSS, '#field-error-model-api-key', info.timeoutMs)
+      expect(await wd.execute('return document.activeElement ? document.activeElement.id : ""')).toBe('resource-name')
+      expect((await requests()).some((r) => r.method === 'POST' && r.path === '/api/resources')).toBe(false)
+
+      await type(wd, CSS, '#resource-name', 'e2e-model')
+      await type(wd, CSS, '#resource-endpoint', 'https://model.example.test/v1')
+      await type(wd, CSS, '#resource-model-id', 'gpt-e2e')
+      await type(wd, CSS, '#resource-api-key', 'sk-e2e-secret')
+      await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
+      await waitFor(
+        async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/resources'),
+        'the model create request',
+        info.timeoutMs,
+      )
+      await waitForText(wd, t('ops', 'resourceTitle'), info.timeoutMs)
+      await waitForText(wd, 'e2e-model', info.timeoutMs)
+
+      const listed = await pageFetch(wd, '/api/resources')
+      const created = listed.body.resources.find((r) => r.name === 'e2e-model')
+      expect(created.kind).toBe('model')
+      expect(created.kind_config.model).toMatchObject({
+        provider_mode: 'openai_compatible',
+        model_id: 'gpt-e2e',
+        api_key_configured: true,
+      })
+      expect(created.kind_config.model.api_key).toBeUndefined()
+      expect(created.kind_config.model.clear_api_key).toBeUndefined()
+
+      // Editing reads the record back; a blank key preserves the stored one.
+      const edit = `button${ariaSelector(`${t('shell', 'actionEdit')} e2e-model`)}`
+      await click(wd, CSS, edit, info.timeoutMs)
+      await waitForText(wd, t('ops', 'resourceEditTitle'), info.timeoutMs)
+      await waitForElement(wd, CSS, '#resource-api-key', info.timeoutMs)
+      await waitFor(async () => {
+        const placeholder = await wd.execute(
+          "const el = document.querySelector('#resource-api-key'); return el ? el.placeholder : ''",
+        )
+        return placeholder === t('ops', 'resourceApiKeySavedPlaceholder')
+      }, 'the saved-key placeholder', info.timeoutMs)
+      await waitForText(wd, t('ops', 'resourceApiKeyClear'), info.timeoutMs)
+      await type(wd, CSS, '#resource-model-id', 'gpt-e2e-2')
+      await clickContaining(wd, t('shell', 'actionSave'), { tag: 'button' })
+      await waitFor(
+        async () => (await requests()).filter((r) => r.method === 'PUT' && r.path === `/api/resources/${created.id}`).length === 1,
+        'the model update request',
+        info.timeoutMs,
+      )
+      await waitForText(wd, t('ops', 'resourceTitle'), info.timeoutMs)
+      const preserved = await pageFetch(wd, `/api/resources/${created.id}`)
+      expect(preserved.body.kind_config.model).toMatchObject({
+        model_id: 'gpt-e2e-2',
+        api_key_configured: true,
+      })
+      expect(preserved.body.kind_config.model.api_key).toBeUndefined()
+
+      // Clearing the saved key is explicit and leaves no configured key behind.
+      await click(wd, CSS, edit, info.timeoutMs)
+      await waitForText(wd, t('ops', 'resourceApiKeyClear'), info.timeoutMs)
+      await clickContaining(wd, t('ops', 'resourceApiKeyClear'), { tag: 'button' })
+      await waitForText(wd, t('ops', 'resourceApiKeyClearPending'), info.timeoutMs)
+      await clickContaining(wd, t('shell', 'actionSave'), { tag: 'button' })
+      await waitFor(
+        async () => (await requests()).filter((r) => r.method === 'PUT' && r.path === `/api/resources/${created.id}`).length === 2,
+        'the clear update request',
+        info.timeoutMs,
+      )
+      await waitForText(wd, t('ops', 'resourceTitle'), info.timeoutMs)
+      const cleared = await pageFetch(wd, `/api/resources/${created.id}`)
+      expect(cleared.body.kind_config.model.api_key_configured).toBeUndefined()
+      expect(cleared.body.kind_config.model.clear_api_key).toBeUndefined()
+    })
+  })
+
+  it('shows a localised model credential failure inline', async () => {
+    await step(wd, 'org-model-credential-error', async () => {
+      if (!proxy.isStub) return
+      await proxy.scenario('POST /api/resources', 'server_error', {
+        status: 503,
+        code: 'credential_encryption_unavailable',
+      })
+      try {
+        await openOrg()
+        await selectValue(wd, '.card.stack select', 'model')
+        await waitForElement(wd, CSS, '#resource-provider-mode', info.timeoutMs)
+        await type(wd, CSS, '#resource-name', 'e2e-model-denied')
+        await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
+        await waitFor(
+          async () => (await pageText(wd)).includes(errorMessage('credential_encryption_unavailable')),
+          'the credential error copy',
+          info.timeoutMs,
+        )
+      } finally {
+        await proxy.scenario('POST /api/resources', 'ok')
+      }
     })
   })
 

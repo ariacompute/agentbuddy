@@ -204,6 +204,84 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     expect((await again.json()).code).toBe(ERROR_CONTRACT.duplicate.code)
   })
 
+  it('strips a model API key on write and reports only its configured flag', async () => {
+    const body = {
+      id: 'e2e-contract-model',
+      kind: 'model',
+      name: 'e2e-contract-model',
+      kind_config: {
+        model: {
+          provider_mode: 'openai_compatible',
+          endpoint: 'https://model.test/v1',
+          model_id: 'gpt',
+          api_key: 'sk-e2e-secret',
+        },
+      },
+    }
+    const created = await post('/api/resources', body)
+    expect(created.status).toBe(200)
+    const createdText = await created.text()
+    expect(createdText).not.toContain('sk-e2e-secret')
+    expect(JSON.parse(createdText).kind_config.model.api_key_configured).toBe(true)
+
+    const read = await get('/api/resources/e2e-contract-model')
+    expect(read.body.kind_config.model.api_key_configured).toBe(true)
+    expect(read.body.kind_config.model.api_key).toBeUndefined()
+
+    const preserve = await get('/api/resources/e2e-contract-model', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...read.body,
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible',
+            endpoint: 'https://model.test/v1',
+            model_id: 'gpt-2',
+          },
+        },
+      }),
+    })
+    expect(preserve.body.kind_config.model).toMatchObject({
+      model_id: 'gpt-2', api_key_configured: true,
+    })
+
+    const cleared = await get('/api/resources/e2e-contract-model', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...preserve.body,
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible',
+            endpoint: 'https://model.test/v1',
+            model_id: 'gpt-2',
+            clear_api_key: true,
+          },
+        },
+      }),
+    })
+    expect(cleared.body.kind_config.model.api_key_configured).toBeUndefined()
+  })
+
+  it('refuses contradictory model credentials with the shared machine code', async () => {
+    const answer = await post('/api/resources', {
+      kind: 'model',
+      name: 'e2e-contract-bad-credential',
+      kind_config: {
+        model: {
+          provider_mode: 'openai_compatible',
+          endpoint: 'https://model.test/v1',
+          model_id: 'gpt',
+          api_key: 'sk-e2e-secret',
+          api_key_env: 'OPENAI_API_KEY',
+        },
+      },
+    })
+    expect(answer.status).toBe(ERROR_CONTRACT.invalidKindConfig.status)
+    expect(await answer.json()).toEqual({ code: ERROR_CONTRACT.invalidKindConfig.code })
+  })
+
   it('replaces the whole record on PUT, so an omitted status stays omitted', async () => {
     const before = (await get('/api/resources/resource-1')).body
     const saved = await get('/api/resources/resource-1', {

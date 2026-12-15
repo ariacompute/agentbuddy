@@ -57,4 +57,17 @@ describe('errors', () => {
       expect(errorsCopy.en[CODE_KEYS[code]], `${code} en label`).toBeTruthy()
     }
   })
+
+  it('maps the model credential codes to non-empty localised copy', () => {
+    for (const code of [
+      'credential_encryption_unavailable',
+      'model_provider_credential_unavailable',
+    ]) {
+      expect(CODE_KEYS[code], `${code} should be registered`).toBeTruthy()
+      const msg = errorMessage(code)
+      expect(msg, `${code} should localise`).toBeTruthy()
+      expect(msg).not.toBe(code)
+      expect(errorsCopy.en[CODE_KEYS[code]], `${code} en label`).toBeTruthy()
+    }
+  })
 })

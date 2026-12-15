@@ -356,6 +356,27 @@ describe('OrgView model editing', () => {
     expect(wrapper.text()).toContain('load failed')
   })
 
+  it('keeps the edit draft and shows localized copy when saving fails', async () => {
+    getResource.mockResolvedValue(savedModel)
+    updateResource.mockRejectedValueOnce(
+      Object.assign(new Error('locked'), { code: 'credential_encryption_unavailable' }),
+    )
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    await buttonByText(wrapper, 'Edit').trigger('click')
+    await flushPromises()
+    await wrapper.find('#resource-model-id').setValue('gpt-4o-mini')
+    await buttonByText(wrapper, 'Save').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('credential_encryption_unavailable'))
+    expect(wrapper.text()).toContain('Edit model resource')
+    expect(wrapper.find('#resource-model-id').element.value).toBe('gpt-4o-mini')
+    expect(buttonByText(wrapper, 'Save').exists()).toBe(true)
+    expect(buttonByText(wrapper, 'Cancel').exists()).toBe(true)
+  })
+
   it('drops overlapping edits and ignores an edit while a create is in flight', async () => {
     let releaseLoad
     getResource.mockImplementationOnce(() => new Promise((resolve) => {

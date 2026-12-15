@@ -9,6 +9,7 @@ export function createState() {
     requests: [],
     scenarios: new Map(),
     sessions: new Set(),
+    modelKeys: new Map(),
     counter: 100,
     sse: { seq: 0, events: new Map(), clients: new Set() },
     shellNotifications: [],

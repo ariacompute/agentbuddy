@@ -36,6 +36,7 @@ describe('stub state', () => {
     expect(state.counter).toBe(100)
     expect(state.requests).toEqual([])
     expect(state.sessions.size).toBe(0)
+    expect(state.modelKeys.size).toBe(0)
     expect(state.sse).toEqual({ seq: 0, events: new Map(), clients: new Set() })
     expect(state.upgrade.status).toBe('up_to_date')
     expect(state.fixtures.tasks).toHaveLength(4)
@@ -53,10 +54,12 @@ describe('stub state', () => {
     state.fixtures.tasks.push({ id: 'task-x' })
     state.counter = 999
     state.requests.push({ method: 'GET' })
+    state.modelKeys.set('resource-x', 'sk-old')
     const returned = resetState(state)
     expect(returned).toBe(state)
     expect(state.counter).toBe(100)
     expect(state.requests).toEqual([])
+    expect(state.modelKeys.size).toBe(0)
     expect(state.fixtures.tasks).toHaveLength(4)
   })
 
@@ -269,5 +272,6 @@ describe('error contract', () => {
     expect(ERROR_CONTRACT.invalidKind).toMatchObject({ status: 400, code: 'invalid_kind' })
     expect(ERROR_CONTRACT.notFound).toMatchObject({ status: 404, code: 'not_found' })
     expect(ERROR_CONTRACT.duplicate).toMatchObject({ status: 400, code: 'resource_already_exists' })
+    expect(ERROR_CONTRACT.invalidKindConfig).toMatchObject({ status: 400, code: 'invalid_kind_config' })
   })
 })

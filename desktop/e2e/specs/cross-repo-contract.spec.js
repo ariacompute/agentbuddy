@@ -124,4 +124,26 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
     expect(again.status, 'POST a duplicate id').toBe(ERROR_CONTRACT.duplicate.status)
     expect(again.body?.code, 'POST a duplicate id code').toBe(ERROR_CONTRACT.duplicate.code)
   })
+
+  it('refuses contradictory model credentials as invalid_kind_config', async () => {
+    const answer = await call('/api/resources', {
+      method: 'POST',
+      body: {
+        kind: 'model',
+        name: 'e2e-contract-bad-credential',
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible',
+            endpoint: 'https://model.test/v1',
+            model_id: 'gpt',
+            api_key: 'sk-e2e-secret',
+            api_key_env: 'OPENAI_API_KEY',
+          },
+        },
+      },
+    })
+    // Refused before persistence, so no cleanup row is added.
+    expect(answer.status, 'POST contradictory model credentials').toBe(ERROR_CONTRACT.invalidKindConfig.status)
+    expect(answer.body?.code, 'invalid_kind_config code').toBe(ERROR_CONTRACT.invalidKindConfig.code)
+  })
 })

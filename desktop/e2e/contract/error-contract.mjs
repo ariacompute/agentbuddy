@@ -28,4 +28,9 @@ export const ERROR_CONTRACT = {
     code: 'resource_already_exists',
     why: 'a record with that id is already in the catalogue',
   },
+  invalidKindConfig: {
+    status: 400,
+    code: 'invalid_kind_config',
+    why: 'a model credential combination the registry refuses before saving',
+  },
 }

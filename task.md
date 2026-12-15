@@ -3157,3 +3157,31 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `cd web && bun run build` | 通过；主 JS 734.19 kB（gzip 276.38）、CSS 42.84 kB、three 753.47 kB |
 | 13 语键集 | `copy-fallback.spec.js` / `copy-keys.spec.js` / `enums-copy.spec.js` 全绿；新增 `providerMode` 分组在 13 语齐备且不回落英文 |
 | 样式守卫 | `tests/style.spec.js` 随全量套件通过（单色、逻辑属性、触控目标） |
+
+## M73 — 模型资源与凭据契约的单测 / E2E 补全（2026-12-15）
+
+### 1. 要求
+
+1. 补齐模型凭据错误码与模型资源表单的单元测试（web）。
+2. 完善桌面 E2E 与 stub / 跨仓库契约：模型凭据写语义、组织页模型资源创建/编辑/清除、本地化凭据失败。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| web 单测 | `web/tests/errors.spec.js` 新增两个模型凭据错误码可本地化断言；`web/tests/org-model.spec.js` 新增保存失败保留编辑草稿并显示本地化 `credential_encryption_unavailable` 用例。 |
+| stub 凭据语义 | `desktop/e2e/stub/state.mjs` 新增 `modelKeys`（`resetState` 一并清空）；`desktop/e2e/stub/routes.mjs` 新增 `presentResource` / `applyModelCredential`：支持 `api_key` 写入、留空保留、替换、切换环境变量清除与显式 `clear_api_key`，响应与持久化剥离密钥/写控制字段，只按已存密钥派生 `api_key_configured`；矛盾组合（`api_key` 与 `clear_api_key`/`api_key_env` 同现）、非 `openai_compatible` 模式带直填 key、超长 key 回 400 `invalid_kind_config` 且不改动已存密钥。`desktop/e2e/contract/error-contract.mjs` 新增 `invalidKindConfig`；`desktop/e2e/driver/selectors.mjs` 的 `ERROR_KEYS` 增补 `invalid_kind_config`、`credential_encryption_unavailable`、`model_provider_credential_unavailable`。 |
+| desktop 单测 | `desktop/tests/e2e-stub-http.spec.js` 覆盖非模型配置原样存储、模型凭据写入/派生/保留/替换/切环境变量/显式清除、拒绝非法组合且保留已存密钥；`e2e-stub-core.spec.js` 覆盖 `modelKeys` 初始化与重置、`ERROR_CONTRACT.invalidKindConfig`；`e2e-contract.spec.js` 契约键检查加入 `invalidKindConfig`。 |
+| 契约 E2E | `desktop/e2e/specs/stub-contract.spec.js` 新增两条：写密钥剥离且仅回 `api_key_configured`（并验证保留与清除）；矛盾凭据回 `invalid_kind_config`。`cross-repo-contract.spec.js` 新增一条：矛盾模型凭据在 stub 与真实 agenthub 上均回 `invalid_kind_config`。 |
+| 桌面旅程 | `desktop/e2e/specs/org-channels.spec.js` 新增两条真实旅程：模型资源创建（缺失必填项时不发 POST、显示内联与汇总文案并聚焦 `resource-name`）→ 直填密钥创建（列表无明文）→ 编辑保留密钥 → 显式清除；以及注入 503 `credential_encryption_unavailable` 后显示本地化文案并在 `finally` 复原场景。`openOrg()` 改为 `remount`，避免同一 hash 下上一条草稿泄漏。 |
+| 文档 | `AGENTS.md` 同步 web 基线（47 spec / 1255 用例、3292–3293 分支）与 desktop 基线（26 spec / 509 用例、3780 语句 / 1397 分支 / 265 函数），并记录 stub 模型凭据写语义；`desktop/e2e/README.md` 更新为 16 specs / 151 cases、契约 20 cases（16 + 4）与 Case matrix；`requirements.md` 第 52、53 条同步模型契约与 E2E 覆盖。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage` | **47 spec / 1255 用例全绿**；四项 **100%**（16221 语句 / 3292–3293 分支 / 658 函数 / 16221 行；两次分支实测 3292 与 3293） |
+| `cd desktop && bun run test:coverage` | **26 spec / 509 用例全绿**；四项 **100%**（3780 / 1397 / 265 / 3780） |
+| `make e2e-contract` | **20 passed / 131 skipped**（`stub-contract` 16 + `cross-repo-contract` 4） |
+| `make e2e`（去除 `HTTP(S)_PROXY` 等代理变量） | **16 spec / 151 用例全绿**（168.26s）；新增两条模型旅程与两条契约用例通过，`run.json` 记 `status: finished`、`nativeDriverPortReleased: true` |
+| 截图 | 整轮 `make e2e` 的 `screenshots.spec.js` 会重拍 32 张；按仓库惯例已 `git checkout -- screenshots` 还原，不纳入本轮改动 |

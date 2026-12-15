@@ -129,9 +129,9 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1253** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（16221 条语句、3290–3291 个分支、658 个函数、16221 行；
-  分支写区间而不是单值：本机并行 / 串行实测均为 3128，机器与并发度不同会有 ±1 浮动；
+  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1255** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（16221 条语句、3292–3293 个分支、658 个函数、16221 行；
+  分支写区间而不是单值：本机两次实测 3292 / 3293，机器与并发度不同会有小幅浮动；
   门禁只钉四项 100%，数字仅作量级记录）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
@@ -183,9 +183,9 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **507** 用例、
-  **3715** 语句、**1370–1371** 分支、**263** 函数），`bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。分支写区间而不是单值：本机 1370、另一环境 1371；
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **509** 用例、
+  **3780** 语句、**1397** 分支、**265** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。分支写区间而不是单值：本机实测 1397，另一环境可能 ±1；
   门禁只钉四项 100%，不钉随机器 / 并发度漂移的单值。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -234,6 +234,13 @@ desktop/
   `counts` / `health` 与 kind 过滤无关；`q` 只匹配 `id` / `name` / `description` / `endpoint` /
   `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。fixtures 与端点的偏差会让旅程在假数据上通过，
   而真实服务端一接就空白——traces 的 `name` 就是这样空过一轮的。
+- **stub 的模型凭据只有写语义**：`kind_config.model` 写入时接受 `api_key` 明文 / `clear_api_key` /
+  `api_key_env`，但 `GET` / `POST` / `PUT` 的响应一律剥掉 `api_key`、`clear_api_key`、`api_key_configured`，
+  只按已存密钥回派生标志 `api_key_configured: true`；空 key 保留已存值，`clear_api_key` 或非空
+  `api_key_env` 清除已存值；非空 `api_key` 与 `clear_api_key`/`api_key_env` 同现、非
+  `openai_compatible` 模式带直填 key、或 key 超过 4096 字符时回 400 `invalid_kind_config`
+  （`ERROR_CONTRACT.invalidKindConfig`）且不改动已存密钥。`stub-contract` / `cross-repo-contract`
+  与 `desktop/tests/e2e-stub-http.spec.js` 钉住这些语义。
 - **截图必须拍「证明了是自己那一屏」的屏**：`specs/screenshots.spec.js` 在每次落快门前断言两件事——
   顶栏标题等于该路由在侧栏里的文案（`driver/selectors.mjs` 的 `NAV` 表，13 语同源），详情页
   （`/threads/:id`、`/tasks/:id`）必须出现自己的正文（`.thread`、`.task-page .timeline`）而不是
