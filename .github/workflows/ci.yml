@@ -18,6 +18,12 @@
 #                E2E_BACKEND=live E2E_CONTRACT_ONLY=1. No WebDriver, no binary:
 #                the contract is plain HTTP. A drift in a status or a machine
 #                code now fails here instead of waiting for a manual audit.
+#   • impeccable → front-end design-quality gate. Source scan over web/src
+#                needs no browser; render scan drives the workbench + a dev-only
+#                fixture page through Chrome, with AB_IMPECCABLE_STRICT=1 so a
+#                missing browser fails instead of silently skipping. Any finding
+#                (advisories included) fails the job, and a CI assertion keeps the
+#                fixture page out of dist/.
 #
 # The desktop crate embeds the console via rust-embed and calls
 # `tauri::generate_context!`, which reads desktop/src-tauri/icons/ at compile
@@ -73,6 +79,74 @@ jobs:
 
       - name: Vitest coverage (v8 text report)
         run: bun run test:coverage
+
+  # ------------------------------------------ impeccable (UI quality gate)
+  impeccable:
+    name: web — impeccable UI gate
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      # check_findings in scripts/impeccable.sh parses JSON with node; the
+      # runner's default node is enough, but pin one so it stays deterministic.
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+
+      - name: Source scan (no browser needed)
+        run: bash scripts/impeccable.sh
+
+      - name: Install Chrome for the render scan
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+
+      # The workbench needs a backend to render past login, so the gate also
+      # scans a dev-only fixture page that needs neither backend nor login.
+      - name: Start the workbench dev server
+        working-directory: web
+        run: |
+          bun run dev --port 5173 --strictPort > /tmp/ab-vite.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5173/fixture.html >/dev/null 2>&1; then
+              echo "dev server ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "dev server did not become ready; log follows" >&2
+          cat /tmp/ab-vite.log >&2
+          exit 1
+
+      - name: Render scan (workbench + fixture light/dark, strict)
+        run: |
+          bash scripts/impeccable.sh \
+            http://127.0.0.1:5173/ \
+            http://127.0.0.1:5173/fixture.html \
+            'http://127.0.0.1:5173/fixture.html?theme=dark'
+        env:
+          AB_IMPECCABLE_STRICT: "1"
+          IMPECCABLE_BROWSER: ${{ steps.chrome.outputs.chrome-path }}
+
+      # The fixture must stay a dev-only render target, never shipped in the
+      # desktop bundle (which rust-embed bakes in at compile time).
+      - name: Build and assert fixture is not shipped
+        working-directory: web
+        run: |
+          bun run build
+          if [ -e dist/fixture.html ]; then
+            echo "fixture.html leaked into dist/" >&2
+            exit 1
+          fi
 
   # ------------------------------------------- desktop scripts (Vitest, no Rust)
   scripts:

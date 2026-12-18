@@ -1,0 +1,9 @@
+{
+  "telemetry": false,
+  "detector": {
+    "designSystem": {
+      "enabled": true
+    },
+    "ignoreRules": []
+  }
+}

@@ -53,6 +53,11 @@ web/                        Vue 3 工作台（bun + vite）
   tests/                    Vitest（含 style 单色守卫、copy-fallback 13 语完整性、
                             api-usage 导出引用守卫、round4 六面接线回归；
                             smoke.e2e.spec.js 用真 socket + node:http 桩跑真客户端）
+  DESIGN.md                 impeccable 设计契约（单色/密度/动效的刻意选择 + 规则白名单理由）
+  .impeccable/config.json   impeccable 配置（telemetry 关、designSystem 开、ignoreRules）
+  fixture.html              dev-only 渲染夹具（真实类名，无后端/登录；不进 dist）
+scripts/
+  impeccable.sh             impeccable 门禁：源码扫描 + 可选渲染扫描 + findings 硬失败
 desktop/
   scripts/                  发布期 Node 脚本（stamp / make-icon / 签名注入与校验 / latest-json）
   tests/                    Vitest：上述脚本的**进程内**用例 + cli.spec.js 的真子进程入口用例
@@ -173,6 +178,19 @@ desktop/
   **计数留在进程里**，`refresh`（语言切换重建菜单）后重新套用，否则切语言会把角标抹掉；
   文案走 `badge_text(lang, count)` 纯函数（13 语 `trayUnread`），因此无窗口可单测。0 表示全读，
   此时角标清空、tooltip 回落产品名。
+- **UI 质量门禁（impeccable）**：`web` 的 `devDependencies.impeccable` 精确锁定 `4.9.1`，
+  **禁止 `@latest`**（CI 用 `bun install --frozen-lockfile`，漂移会直接红）；脚本 `bun run audit`
+  （源码扫 `src` + `index.html`）与 `bun run audit:live`（扫 `IMPECCABLE_URL`），统一由
+  `scripts/impeccable.sh` 调用——它显式解析 JSON，任一 finding（含 advisory）即退出 1（原生退出码
+  对 advisory 是 0，不能信）。渲染扫描需要 Chromium：脚本依次找 `PUPPETEER_EXECUTABLE_PATH`、
+  `IMPECCABLE_BROWSER`、Playwright 缓存、系统浏览器；`AB_IMPECCABLE_STRICT=1` 时找不到浏览器直接失败
+  （CI 的 `impeccable` job 即如此），否则跳过渲染段。**工作台需后端才能越过登录**，故有 dev-only
+  夹具 `web/fixture.html`（用真实类名渲染按钮/卡片/消息/状态点/表单/表格，含 `?theme=dark`），
+  CI 扫描工作台 + 夹具亮/暗三面，并断言 `dist/fixture.html` 不存在（夹具只在 dev，不进 rust-embed）。
+  刻意设计选择写进 `web/DESIGN.md` 与 `web/.impeccable/config.json` 的 `ignoreRules`；
+  **单色硬规则优先**——与 impeccable 默认规则冲突时以设计契约解释，不改色相。`--text-3` 次级文本
+  明暗两套令牌均须达 WCAG AA 4.5:1（当前暗色 white 0.52 / 亮色 black 0.60），`prefers-contrast: more`
+  分支更高；改动后必跑 `make web-audit`（含渲染段）确认 0 findings。
 
 ### 发布脚本（desktop/scripts/）
 
@@ -463,6 +481,7 @@ make web-dev          # vite dev（:5173，代理 /api 到 localhost:3500）
 make web-build        # 产出 web/dist（外壳内嵌它）
 make web-test         # vitest
 make web-coverage     # vitest + v8 覆盖率（src/**）
+make web-audit        # impeccable UI 门禁：源码扫描 + 可选渲染扫描（URL="..." 传入）
 make desktop-scripts-test      # 发布脚本 vitest（desktop/tests）
 make desktop-scripts-coverage  # 同上 + v8 覆盖率（scripts/**）
 make desktop-install  # @tauri-apps/cli

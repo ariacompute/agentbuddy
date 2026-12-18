@@ -192,6 +192,28 @@ make desktop-coverage                # Rust line coverage >=88% (no exclusions)
 make smoke                           # both cross-process smoke tests (see below)
 ```
 
+### UI quality gate (Impeccable)
+
+```bash
+make web-audit                              # source scan only (web/src + index.html), no browser needed
+make web-audit URL="http://localhost:5173"  # + render scan of the workbench
+bash scripts/impeccable.sh URL1 URL2        # render scan of several surfaces (URLs space-separated)
+```
+
+[Impeccable](https://impeccable.style) (`impeccable@4.9.1`, pinned) checks for
+UI anti-patterns and WCAG AA contrast. The **source scan** is static; the
+**render scan** drives a Chromium (auto-detected from the Playwright cache, or
+set `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH`) over the live app.
+Because the workbench needs a backend to get past login, a dev-only fixture
+page at `/fixture.html` renders the design-system surfaces (buttons, cards,
+messages, status dots, fields, tables) with no backend or login; scan it and
+its `?theme=dark` variant for deterministic contrast / type / touch-target
+checks. `web/DESIGN.md` is the design contract — deliberate monochrome choices
+are recorded there and in `web/.impeccable/config.json` `ignoreRules` rather
+than by changing a hue. Any finding (advisories included) fails the gate;
+CI runs it with `AB_IMPECCABLE_STRICT=1` so a missing browser is not silently
+skipped, and asserts the fixture is not shipped in `dist/`.
+
 `make smoke` runs the two tests that talk over a real socket, on `127.0.0.1`
 only — nothing leaves the machine:
 

@@ -39,6 +39,10 @@ web-test: web-install ## Vitest suite (i18n completeness + monochrome guard).
 web-coverage: web-install ## Same suite plus a v8 coverage report.
 	cd $(WEB) && $(BUN) run test:coverage
 
+.PHONY: web-audit
+web-audit: web-install ## Impeccable UI gate: source scan, plus render scan for each URL argument (needs Chromium).
+	bash scripts/impeccable.sh $(URL)
+
 .PHONY: web-smoke
 web-smoke: web-install ## Smoke: the real API client and store against a real HTTP stub.
 	cd $(WEB) && $(BUN) run test tests/smoke.e2e.spec.js

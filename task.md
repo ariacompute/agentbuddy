@@ -3217,3 +3217,36 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `E2E_CONTRACT_ONLY=1 node e2e/run.mjs` | **22 passed / 131 skipped**（16 spec / 153 cases；`stub-contract` 17 + `cross-repo-contract` 5） |
 | `make e2e`（去除 `HTTP(S)_PROXY` 等代理变量） | **16 spec / 153 用例全绿**（172.46s）；`run.json` 记 `status: finished`、`platform: linux`、`nativeDriverPortReleased: true`；跑完已 `git checkout -- screenshots` 还原重拍的 32 张图 |
 | live 跨仓库契约 | 未执行（本机未启动真 agenthub；`cross-repo-contract` 的新断言已在 stub 模式跑绿，CI `contract-live` 沿用同一组用例） |
+
+## M75 — 采用 impeccable 建立 UI 质量门禁 + 对比度缺陷修复（2026-12-18）
+
+### 1. 要求
+
+用 impeccable（`4.9.1`）为工作台建立持续 UI 质量门禁（源码 + 渲染扫描，CI STRICT），并用它真实审查 UI、修复发现的问题。源码扫描基线为 0 findings；渲染扫描须覆盖登录页与 dev-only 夹具页的亮/暗两主题。
+
+### 2. 改动
+
+| 项 | 改动 |
+| --- | --- |
+| 依赖与脚本 | `web/package.json` 精确锁定 `devDependencies.impeccable: "4.9.1"`（禁 `@latest`），新增 `audit`（源码扫 `src` + `index.html`）与 `audit:live`（扫 `IMPECCABLE_URL`）脚本；`web/bun.lock` 锁定 impeccable 与各平台 `@impeccable/cli-*`。 |
+| 门禁脚本 | 新建 `scripts/impeccable.sh`（由 loop 范本改造）：`find_chromium` 依次找 `PUPPETEER_EXECUTABLE_PATH` / `IMPECCABLE_BROWSER` / Playwright 缓存 / 系统浏览器；`check_findings` 显式解析 JSON，任一 finding（含 advisory）退出 1；`AB_IMPECCABLE_STRICT=1` 时找不到浏览器硬失败；源码扫描 + 逐 URL 渲染扫描。 |
+| 设计契约 | 新建 `web/DESIGN.md`（单色/密度/中性 glow/绑定真实状态 pulse/44px 触控/13 语 RTL 的意图说明与白名单表）、`web/.impeccable/config.json`（telemetry 关、designSystem 开、ignoreRules 初始为空）。 |
+| 渲染夹具 | 新建 `web/fixture.html`：dev-only，用真实类名渲染按钮/卡片/消息/状态点/表单/表格，`?theme=dark` 切暗色；放 web 根目录（非 public/），dev 可访问、不进 `dist/`；夹具自带标题 rhythm 样式避免误报。 |
+| UI 缺陷修复 | 渲染扫描发现 `--text-3` 次级文本明暗两套均 4.2–4.3:1（低于 WCAG AA 4.5:1）：暗色 `rgba(255,255,255,0.44)` → `0.52`、亮色 `rgba(0,0,0,0.52)` → `0.60`（≈5.5–5.7:1），仍在中性与明度轴上；`prefers-contrast: more`（0.66/0.68）本就更高，不变。修复记入 `DESIGN.md` Changelog。 |
+| Makefile / CI | `Makefile` 加 `web-audit`（`URL="..."` 可传渲染目标）；`.github/workflows/ci.yml` 新增独立 `impeccable` job：frozen 安装 → 源码扫描 → setup-chrome → 起 dev server → 渲染扫描工作台 + 夹具亮/暗（`AB_IMPECCABLE_STRICT=1`、`IMPECCABLE_BROWSER`）→ build 后断言 `dist/fixture.html` 不存在。 |
+| 文档 | `requirements.md` 加 N11；`README.md` / `README_cn.md` 的 Test 章节加 UI 门禁小节；`AGENTS.md` 前端硬约定、目录树、常用命令同步。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 源码扫描（impeccable 4.9.1） | 0 findings | 0 findings |
+| 渲染扫描 `/`（登录页） | 1 finding（`div.divider` 低对比度） | 0 findings |
+| 渲染扫描 `/fixture.html`（亮） | 7 findings（2 低对比度 + 5 heading-rhythm） | 0 findings |
+| 渲染扫描 `/fixture.html?theme=dark` | 低对比度 | 0 findings |
+| `make web-audit` | — | 通过（`[]`，退出码 0） |
+| `cd web && bun run build` | — | 通过；`dist/fixture.html` 不存在 |
+| `cd web && bun run test`（Node 22.24） | — | 47 spec / 1268 用例全绿 |
+| `cd web && bun run test:coverage`（Node 22.24） | — | exit 0，四项 100%（16296 语句 / 3349 分支 / 662 函数 / 16296 行） |
+
+> 本机 Node 20.19 跑测试会触发 jsdom 30 / undici 的 `createZstdDecompress` 环境错误（AGENTS.md 已记载，需 Node ≥22.15）；以上测试/覆盖率以 Node 22.24.0 为准。CI 的 impeccable job 未在本机 GitHub Actions 实跑，CI 配置以 YAML 解析校验 + 与本机同命令实跑为依据。

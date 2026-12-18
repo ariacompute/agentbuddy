@@ -1,0 +1,119 @@
+<!doctype html>
+<!--
+  Dev-only render fixture for Impeccable (`bun run audit:live`).
+
+  The workbench needs a backend + login, so a render scan of `/` only ever sees
+  the login shell. This page renders the surfaces that carry the design-system
+  decisions — buttons, cards, thread messages, status dots, form fields, chips,
+  tables — using the REAL classes from src/style.css, with no JS or network. The
+  gate script scans it in addition to `/`.
+
+  It lives at the web root (not public/) so Vite serves it in dev but does not
+  copy it into dist/. CI asserts dist/fixture.html does not exist.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AgentBuddy design-system fixture</title>
+    <script>
+      // Respect ?theme=dark for a second pass; default light matches the app.
+      try {
+        var t = new URLSearchParams(location.search).get('theme');
+        document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
+    <link rel="stylesheet" href="/src/style.css" />
+    <style>
+      /* Fixture-only rhythm: .stack is a tight app primitive (gap 16px), but a
+         heading must bind tighter to its own content than to the block above. */
+      main.content > h1 { margin-bottom: 24px; }
+      main.content section.stack > h2 { margin-top: 28px; margin-bottom: 8px; }
+    </style>
+  </head>
+  <body>
+    <main class="content" style="padding: 24px; max-width: 1100px">
+      <h1>Design-system fixture</h1>
+      <p class="muted">Static render target for contrast, type-scale and touch-target checks.</p>
+
+      <section class="stack">
+        <h2>Buttons</h2>
+        <div class="row-wrap">
+          <button class="btn btn-primary" type="button">Primary action</button>
+          <button class="btn" type="button">Secondary action</button>
+          <button class="btn btn-ghost" type="button">Ghost action</button>
+          <button class="btn btn-sm" type="button">Small action</button>
+          <button class="btn btn-icon" type="button" aria-label="Icon action">&#9881;</button>
+        </div>
+      </section>
+
+      <section class="stack">
+        <h2>Cards and labels</h2>
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">Resource card</h3>
+            <span class="chip"><strong>active</strong></span>
+          </div>
+          <p class="card-sub">A subtitle at the secondary luminance level.</p>
+          <p class="muted">Muted supporting copy uses the third text token.</p>
+          <p class="mono">resource-id-01 &middot; 2026-12-18</p>
+        </div>
+      </section>
+
+      <section class="stack">
+        <h2>Thread messages</h2>
+        <div class="thread">
+          <div class="messages">
+            <div class="msg from-agent">
+              <div class="msg-meta">agent &middot; just now</div>
+              <div class="msg-body pre-wrap">An agent reply body at the standard readout size, long enough to wrap naturally across the panel.</div>
+            </div>
+            <div class="msg from-user">
+              <div class="msg-meta">you &middot; just now</div>
+              <div class="msg-body pre-wrap">A user message body for the alternate surface treatment.</div>
+            </div>
+            <div class="msg-pending">Waiting for a reply &hellip;</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="stack">
+        <h2>Status dots</h2>
+        <div class="row-wrap">
+          <span class="row"><span class="state-dot" data-state="completed"></span><span class="dim">completed</span></span>
+          <span class="row"><span class="state-dot" data-state="working"></span><span class="dim">working</span></span>
+          <span class="row"><span class="state-dot" data-state="input-required"></span><span class="dim">input required</span></span>
+          <span class="row"><span class="state-dot" data-state="failed"></span><span class="dim">failed</span></span>
+          <span class="row"><span class="state-dot" data-state="canceled"></span><span class="dim">canceled</span></span>
+        </div>
+      </section>
+
+      <section class="stack">
+        <h2>Form fields</h2>
+        <div class="grid-2">
+          <label class="field">
+            <span>Display name <span class="required-mark" aria-hidden="true">*</span><span class="sr-only">required</span></span>
+            <input type="text" value="Example agent" />
+          </label>
+          <label class="field">
+            <span>Provider</span>
+            <select><option>OpenAI compatible</option><option>Mock</option></select>
+          </label>
+        </div>
+      </section>
+
+      <section class="stack">
+        <h2>Table</h2>
+        <table class="table">
+          <thead><tr><th>Name</th><th>Kind</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td>Primary agent</td><td class="mono">agent</td><td>active</td></tr>
+            <tr><td>Tool server</td><td class="mono">mcp</td><td>idle</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </body>
+</html>

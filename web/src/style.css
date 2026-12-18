@@ -29,7 +29,7 @@
 
   --text-1: #ffffff;
   --text-2: rgba(255, 255, 255, 0.7);
-  --text-3: rgba(255, 255, 255, 0.44);
+  --text-3: rgba(255, 255, 255, 0.52);
 
   --accent: #ffffff;
   --accent-soft: rgba(255, 255, 255, 0.1);
@@ -93,7 +93,7 @@
 
   --text-1: #0d0d0d;
   --text-2: rgba(0, 0, 0, 0.72);
-  --text-3: rgba(0, 0, 0, 0.52);
+  --text-3: rgba(0, 0, 0, 0.6);
 
   --accent: #0d0d0d;
   --accent-soft: rgba(0, 0, 0, 0.08);

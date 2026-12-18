@@ -178,6 +178,23 @@ make desktop-coverage                # Rust 行覆盖率 ≥88%（无排除项�
 make smoke                           # 两条跨进程冒烟（见下）
 ```
 
+### UI 质量门禁（Impeccable）
+
+```bash
+make web-audit                              # 仅源码扫描（web/src + index.html），无需浏览器
+make web-audit URL="http://localhost:5173"  # 追加工作台渲染扫描
+bash scripts/impeccable.sh URL1 URL2        # 多页面渲染扫描（URL 以空格分隔）
+```
+
+[Impeccable](https://impeccable.style)（`impeccable@4.9.1`，精确锁定）检测 UI 反模式与
+WCAG AA 对比度。**源码扫描**是静态的；**渲染扫描**驱动 Chromium（从 Playwright 缓存自动发现，
+或用 `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH` 指定）扫运行中页面。工作台需要后端才能
+越过登录页，因此提供一个 dev-only 夹具页 `/fixture.html`，用真实类名渲染设计系统表面（按钮、卡片、
+消息、状态点、表单、表格），无需后端或登录即可确定性地测对比度 / 字号 / 触控目标；连同它的
+`?theme=dark` 变体一起扫描。`web/DESIGN.md` 是设计契约——刻意单色选择记在那里与
+`web/.impeccable/config.json` 的 `ignoreRules`，而非改色相。任一 finding（含 advisory）即让门禁失败；
+CI 以 `AB_IMPECCABLE_STRICT=1` 运行，找不到浏览器不会静默跳过，并断言夹具不进 `dist/`。
+
 `make smoke` 跑那两条真正走 socket 的用例，且只连 `127.0.0.1`，不出机器：
 
 - `make web-smoke`——真 API 客户端 + Pinia store 对 `node:http` 桩：`refreshAll()` 打到每个端点、

@@ -298,6 +298,7 @@
 | N8 | **发布脚本可测**：`desktop/scripts/**`（stamp / make-icon / 签名 / latest-json）由 `desktop/` 自己的 Vitest 工程覆盖，四项 100%；脚本形态为「导出纯函数 + 无参 `main()` + 末尾一句 `runAsEntry(import.meta.url, main)`」，入口判定在 `scripts/lib/entry.mjs`，**不得**用 `exclude` 或 `/* v8 ignore */` 换取数字 |
 | N9 | **图标编码器产出的是真 PNG**：`make-icon.mjs` 生成的 PNG 其 IDAT 必须能被标准 inflater 解开（stored block 头为 `BFINAL`(bit0)｜`BTYPE=00`），`assets/app-icon.png` 与编码器输出一致 |
 | N10 | **子进程不弹控制台**：外壳是 GUI 进程（自身无控制台），它启动的每个子进程（`icacls` 收紧文件权限、执行节点的任务）都以 `CREATE_NO_WINDOW` 创建，桌面不出现黑色命令窗口；输出仍经 `Stdio::piped` 回传 |
+| N11 | **UI 质量门禁**：`impeccable@4.9.1` 精确锁定（禁 `@latest`），源码扫描覆盖 `web/src` + `index.html`，渲染扫描覆盖工作台、dev-only `fixture.html`（亮/暗双主题）；CI 设 `AB_IMPECCABLE_STRICT=1`（找不到浏览器即失败），任一 finding（含 advisory）即以退出码 1 失败；刻意设计选择写入 `web/DESIGN.md` 与 `.impeccable/config.json` 的 `ignoreRules`，单色硬规则（N1）优先——冲突时以设计契约解释而非改色相；`fixture.html` 不入 `dist/`，CI 断言；次级文本令牌 `--text-3` 明暗两套均须达 WCAG AA 4.5:1 |
 
 ## 4. 服务端契约（本轮新增）
 
