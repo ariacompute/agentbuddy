@@ -150,3 +150,115 @@ describe('touch-target floor', () => {
     expect(ring).toMatch(/outline-offset:\s*2px/)
   })
 })
+
+// The render scan only ever sees the login shell plus fixture.html. If the
+// fixture quietly loses a class's styles, those surfaces are no longer a proxy
+// for the real components. Pin every fixture class to a rule in style.css.
+describe('fixture class coverage', () => {
+  const css = readFileSync(join(ROOT, 'style.css'), 'utf8')
+  const fixture = readFileSync(join(__dirname, '..', 'fixture.html'), 'utf8')
+
+  // `from-agent` is deliberately unstyled: ThreadView.vue:676 emits it for
+  // non-user messages, and style.css only defines `.msg.from-user`. The
+  // fixture mirrors that real DOM, so the missing rule is intentional.
+  const INTENTIONALLY_UNSTYLED = new Set(['from-agent'])
+
+  it('uses at least one fixture class (the parser must actually see them)', () => {
+    const classes = [...fixture.matchAll(/class="([^"]+)"/g)]
+      .flatMap((m) => m[1].split(/\s+/))
+      .filter(Boolean)
+    expect(classes.length).toBeGreaterThan(0)
+  })
+
+  it('keeps every styled fixture class defined in the stylesheet', () => {
+    const classes = new Set(
+      [...fixture.matchAll(/class="([^"]+)"/g)]
+        .flatMap((m) => m[1].split(/\s+/))
+        .filter(Boolean)
+        .filter((name) => !INTENTIONALLY_UNSTYLED.has(name)),
+    )
+    const missing = [...classes].filter((name) => {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return !new RegExp(`\\.${escaped}(?![\\w-])`).test(css)
+    })
+    expect(missing, `fixture classes without a style.css rule: ${missing.join(', ')}`).toEqual([])
+  })
+})
+
+// N11 requires --text-3 to clear WCAG AA 4.5:1 on every surface, in both
+// themes. jsdom cannot compute CSS variables, so parse the token blocks and
+// apply the WCAG relative-luminance/contrast formula directly.
+describe('secondary text WCAG AA', () => {
+  const css = readFileSync(join(ROOT, 'style.css'), 'utf8')
+  const SURFACES = ['--bg-base', '--bg-surface', '--bg-elevated']
+
+  const block = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`))?.[1] || ''
+  }
+  const tokens = (source) => {
+    const out = {}
+    for (const m of source.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim()
+    return out
+  }
+
+  const colour = (value) => {
+    if (value.startsWith('#')) {
+      const hex = value.slice(1)
+      const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex
+      return { rgb: [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)), alpha: 1 }
+    }
+    const m = value.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/)
+    expect(m, `unsupported colour token ${value}`).not.toBeNull()
+    return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha: m[4] === undefined ? 1 : Number(m[4]) }
+  }
+  const composite = (fg, bg) => fg.rgb.map((c, i) => c * fg.alpha + bg.rgb[i] * (1 - fg.alpha))
+  const luminance = (rgb) =>
+    rgb
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+  const contrast = (fg, bg) => {
+    const [l1, l2] = [luminance(composite(fg, bg)), luminance(bg.rgb)].sort((a, b) => b - a)
+    return (l1 + 0.05) / (l2 + 0.05)
+  }
+
+  const darkBase = block(':root')
+  const lightBase = block("[data-theme='light']")
+  const high = css.match(/@media\s*\(prefers-contrast:\s*more\)\s*\{([\s\S]*?)\n\}/)?.[1] || ''
+  const darkHigh = high.match(/(?:^|\n)\s*:root\s*\{([^}]*)\}/)?.[1] || ''
+  const lightHigh = high.match(/(?:^|\n)\s*\[data-theme='light'\]\s*\{([^}]*)\}/)?.[1] || ''
+
+  const themes = [
+    { name: 'dark', base: tokens(darkBase), high: tokens(darkHigh) },
+    { name: 'light', base: tokens(lightBase), high: tokens(lightHigh) },
+  ]
+
+  it('clears 4.5:1 on every surface in both themes, normal and high contrast', () => {
+    for (const { name, base, high: highBlock } of themes) {
+      for (const [variant, vars] of [
+        ['normal', base],
+        ['prefers-contrast: more', { ...base, ...highBlock }],
+      ]) {
+        const text = vars['--text-3']
+        expect(text, `${name} ${variant}: --text-3 must be declared`).toBeTruthy()
+        for (const surface of SURFACES) {
+          const bgValue = vars[surface]
+          expect(bgValue, `${name} ${variant}: ${surface} must be declared`).toBeTruthy()
+          const ratio = contrast(colour(text), colour(bgValue))
+          expect(ratio, `${name} ${variant}: --text-3 on ${surface} is ${ratio.toFixed(2)}:1`)
+            .toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+
+  it('keeps every token in the monochrome luminance axis', () => {
+    for (const { name, base } of themes) {
+      for (const key of ['--text-3', ...SURFACES]) {
+        const { rgb } = colour(base[key])
+        expect(new Set(rgb).size, `${name} ${key} has a hue`).toBe(1)
+      }
+    }
+  })
+})

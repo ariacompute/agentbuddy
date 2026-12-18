@@ -186,6 +186,37 @@ describe('OrgView model creation', () => {
     expect(createResource).toHaveBeenCalledTimes(1)
   })
 
+  it('rejects an over-long direct API key before posting (13-language message)', async () => {
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    await chooseModel(wrapper)
+    await wrapper.find('#resource-provider-mode').setValue('openai_compatible')
+    await nextTick()
+    await wrapper.find('#resource-name').setValue('long-key')
+    await wrapper.find('#resource-endpoint').setValue('https://api.example.test/v1')
+    await wrapper.find('#resource-auth-mode').setValue('direct')
+    await nextTick()
+    await wrapper.find('#resource-api-key').setValue('a'.repeat(4097))
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await nextTick()
+
+    expect(createResource).not.toHaveBeenCalled()
+    expect(wrapper.find('#field-error-model-api-key').text())
+      .toBe('The API key must be at most 4096 bytes.')
+    expect(wrapper.find('#resource-api-key').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('#resource-api-key').attributes('aria-describedby'))
+      .toBe('field-error-model-api-key')
+    expect(document.activeElement.id).toBe('resource-api-key')
+
+    await wrapper.find('#resource-api-key').setValue('a'.repeat(4096))
+    await nextTick()
+    expect(wrapper.find('.validation-summary').exists()).toBe(false)
+    await buttonByText(wrapper, 'Create').trigger('click')
+    await flushPromises()
+    expect(createResource).toHaveBeenCalledTimes(1)
+  })
+
   it('marks and checks required fields for a direct API key before posting', async () => {
     const { wrapper } = mountWith(OrgView)
     await flushPromises()

@@ -21,20 +21,10 @@ WEB=web
 URLS=("$@")
 STRICT="${AB_IMPECCABLE_STRICT:-0}"
 
+# Browser detection is a pure, injected function in desktop/scripts/ so the
+# four-level fallback has unit tests; the shell only forwards PATH + HOME.
 find_chromium() {
-  if [ -n "${PUPPETEER_EXECUTABLE_PATH:-}" ] && [ -x "${PUPPETEER_EXECUTABLE_PATH}" ]; then
-    echo "${PUPPETEER_EXECUTABLE_PATH}"; return 0
-  fi
-  if [ -n "${IMPECCABLE_BROWSER:-}" ] && [ -x "${IMPECCABLE_BROWSER}" ]; then
-    echo "${IMPECCABLE_BROWSER}"; return 0
-  fi
-  local p
-  p=$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -n1)
-  if [ -n "$p" ] && [ -x "$p" ]; then echo "$p"; return 0; fi
-  for b in google-chrome google-chrome-stable chromium chromium-browser; do
-    p=$(command -v "$b" 2>/dev/null) && [ -x "$p" ] && { echo "$p"; return 0; }
-  done
-  return 1
+  node desktop/scripts/impeccable-gate.mjs --find-chromium
 }
 
 OUTPUT="$(mktemp)"
@@ -42,26 +32,9 @@ trap 'rm -f "$OUTPUT"' EXIT
 
 # Impeccable's own exit code is 0 for advisories, so a non-empty JSON findings
 # array has to fail the gate explicitly (a run can stay green with findings).
+# The decision lives in a tested pure module, not in an inline node heredoc.
 check_findings() {
-  node - "$OUTPUT" <<'NODE'
-const fs = require('fs');
-const raw = fs.readFileSync(process.argv[2], 'utf8').trim();
-let findings;
-try {
-  findings = JSON.parse(raw);
-} catch (error) {
-  console.error('!! Impeccable output was not a JSON findings array');
-  process.exit(1);
-}
-if (!Array.isArray(findings)) {
-  console.error('!! Impeccable output was not a JSON findings array');
-  process.exit(1);
-}
-if (findings.length > 0) {
-  console.error(`!! Impeccable reported ${findings.length} finding(s); failing the gate.`);
-  process.exit(1);
-}
-NODE
+  node desktop/scripts/impeccable-gate.mjs "$OUTPUT"
 }
 
 echo "==> Impeccable: source scan (web/src, web/index.html)"

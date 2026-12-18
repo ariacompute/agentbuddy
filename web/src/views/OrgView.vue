@@ -88,6 +88,7 @@ const fieldErrors = computed(() => {
   for (const path of invalidFields.value) {
     if (path === 'model.provider_mode') out[path] = to('resourceInvalidProviderMode')
     else if (path === 'model.endpoint') out[path] = to('resourceInvalidEndpoint')
+    else if (path === 'model.api_key') out[path] = to('resourceInvalidApiKeyLength')
     else out[path] = to('resourceInvalidApiKeyEnv')
   }
   return out

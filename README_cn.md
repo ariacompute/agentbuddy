@@ -187,7 +187,7 @@ bash scripts/impeccable.sh URL1 URL2        # 多页面渲染扫描（URL 以空
 ```
 
 [Impeccable](https://impeccable.style)（`impeccable@4.9.1`，精确锁定）检测 UI 反模式与
-WCAG AA 对比度。**源码扫描**是静态的；**渲染扫描**驱动 Chromium（从 Playwright 缓存自动发现，
+WCAG AA 对比度。**源码扫描**是静态的，**只跑正则规则（写法类反模式）；对比度 / 字号 / 触控等元素规则需要解析页面，不在源码扫描里跑**——源码 0 findings 是 undercount，不是合格证明，元素规则由渲染扫描与 `web/tests/style.spec.js` 的单元守卫负责；判定逻辑（`findings.length > 0` 即失败、Chromium 四级回退）抽在 `desktop/scripts/impeccable-gate.mjs`，由 `desktop/tests/impeccable-gate.spec.js` 覆盖。**渲染扫描**驱动 Chromium（从 Playwright 缓存自动发现，
 或用 `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH` 指定）扫运行中页面。工作台需要后端才能
 越过登录页，因此提供一个 dev-only 夹具页 `/fixture.html`，用真实类名渲染设计系统表面（按钮、卡片、
 消息、状态点、表单、表格），无需后端或登录即可确定性地测对比度 / 字号 / 触控目标；连同它的

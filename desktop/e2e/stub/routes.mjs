@@ -347,8 +347,21 @@ function modelText(value) {
   return String(value ?? '').trim()
 }
 
-function modelProviderMode(model) {
-  return modelText(model?.provider_mode).toLowerCase() || 'mock'
+// agenthub resolves a model id from the descriptor, then entry.version, then
+// entry.name. Keeping the fallback in one helper makes the resolution fully
+// unit-testable instead of hiding short-circuit branches in validateModel.
+function effectiveModelId(model, body) {
+  const own = modelText(model?.model_id)
+  if (own) return own
+  const version = modelText(body?.version)
+  if (version) return version
+  return modelText(body?.name)
+}
+
+// Instance default wins only when the entry itself omits/blank provider_mode;
+// matches agenthub's EffectiveProviderModeWith (kinds.go).
+function modelProviderMode(s, model) {
+  return modelText(model?.provider_mode).toLowerCase() || s.modelRouterMode
 }
 
 function isHTTPURL(value) {
@@ -381,15 +394,16 @@ function presentResource(s, row) {
 // OpenAI-compatible, valid environment variable name, and the write-only key
 // rules (length, mutual exclusion with clear_api_key/api_key_env, only on
 // openai_compatible).
-function validateModelCredential(body) {
+function validateModelCredential(s, body) {
   const config = body.kind_config
   const model = config && config.model
   if (!model) return null
-  const mode = modelProviderMode(model)
+  const mode = modelProviderMode(s, model)
   if (!PROVIDER_MODES.includes(mode)) return invalidModelConfig()
   if (mode === 'openai_compatible') {
     const endpoint = modelText(model.endpoint) || modelText(body.endpoint)
     if (!endpoint || !isHTTPURL(endpoint)) return invalidModelConfig()
+    if (!effectiveModelId(model, body)) return invalidModelConfig()
   }
   const env = modelText(model.api_key_env)
   if (env && !MODEL_ENV_NAME.test(env)) return invalidModelConfig()
@@ -399,6 +413,18 @@ function validateModelCredential(body) {
     if (clear || key.length > MAX_MODEL_API_KEY_LEN || env || mode !== 'openai_compatible') {
       return invalidModelConfig()
     }
+  }
+  // Descriptor limits mirror agenthub validateModel() exactly: negative
+  // budgets and unnamed/negatively-weighted targets are refused before save.
+  const numeric = (value) => (value === undefined || value === null || value === '' ? 0 : Number(value))
+  if (numeric(model.timeout_ms) < 0 || !Number.isFinite(numeric(model.timeout_ms))) return invalidModelConfig()
+  if (numeric(model.max_tokens) < 0 || !Number.isFinite(numeric(model.max_tokens))) return invalidModelConfig()
+  for (const target of Array.isArray(model.targets) ? model.targets : []) {
+    if (!target) return invalidModelConfig()
+    if (!modelText(target.name)) return invalidModelConfig()
+    const weight = numeric(target.weight)
+    if (weight < 0) return invalidModelConfig()
+    if (!Number.isFinite(weight)) return invalidModelConfig()
   }
   return null
 }
@@ -503,7 +529,7 @@ add('POST', /^\/api\/resources$/, (s, ctx) => {
   // relies on that when it pre-generates one, and the duplicate refusal below
   // is only meaningful if the row keeps the id it was given.
   const id = body.id || nextId(s, 'resource')
-  const modelError = validateModelCredential(body)
+  const modelError = validateModelCredential(s, body)
   if (modelError) return modelError
   applyModelCredential(s, id, body)
   const row = {
@@ -527,7 +553,7 @@ add('PUT', /^\/api\/resources\/([^/]+)$/, (s, ctx, m) => {
   const at = s.fixtures.resources.findIndex((r) => r.id === m[1] || r.ID === m[1])
   if (at < 0) return code('resource_not_found', 404)
   const body = jsonBody(ctx)
-  const modelError = validateModelCredential(body)
+  const modelError = validateModelCredential(s, body)
   if (modelError) return modelError
   applyModelCredential(s, m[1], body)
   // Whole-record replacement, as agenthub's handler does it. Whatever the body
@@ -712,6 +738,13 @@ export function control(state, ctx) {
   if (path === '/__e2e/scenario' && ctx.method === 'POST') {
     setScenario(state, body.routeKey || body.path, body.mode, body.options || {})
     return json({ ok: true })
+  }
+  if (path === '/__e2e/model-router-mode' && ctx.method === 'POST') {
+    // Instance-wide provider mode for the stub, mirroring the server's
+    // AGENTHUB_MODEL_ROUTER_MODE; reset to the env default by /__e2e/reset.
+    if (!PROVIDER_MODES.includes(modelText(body.mode))) return code('bad_request', 400)
+    state.modelRouterMode = modelText(body.mode)
+    return json({ ok: true, mode: state.modelRouterMode })
   }
   if (path === '/__e2e/requests' && ctx.method === 'GET') {
     return json({ requests: state.requests.slice() })

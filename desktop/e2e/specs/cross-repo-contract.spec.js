@@ -159,6 +159,10 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       ['unknown provider mode', { ...openai, provider_mode: 'bogus' }],
       ['invalid environment variable name', { ...openai, api_key_env: 'not a var!' }],
       ['OpenAI-compatible model without an endpoint', { ...openai, endpoint: undefined }],
+      ['negative timeout_ms', { ...openai, timeout_ms: -1 }],
+      ['negative max_tokens', { ...openai, max_tokens: -1 }],
+      ['target without a name', { ...openai, targets: [{ name: '' }] }],
+      ['target with negative weight', { ...openai, targets: [{ name: 'primary', weight: -1 }] }],
     ]
     for (const [label, model] of bad) {
       const answer = await call('/api/resources', {

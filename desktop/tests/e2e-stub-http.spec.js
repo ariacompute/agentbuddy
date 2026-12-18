@@ -712,6 +712,31 @@ describe('knowledge and resources', () => {
     expect(http.status).toBe(200)
     expect(http.json.kind_config.model).toEqual({ provider_mode: 'openai_compatible', model_id: 'gpt' })
 
+    // model_id also resolves from the entry's version and then its name.
+    // A well-formed environment variable name is accepted (the negative
+    // descriptor cases below cover the invalid-name branch).
+    const withEnv = await call('POST', '/api/resources', {
+      body: {
+        id: 'model-env', kind: 'model', name: 'env-model',
+        kind_config: { model: { provider_mode: 'mock', api_key_env: 'OPENAI_API_KEY' } },
+      },
+    })
+    expect(withEnv.status).toBe(200)
+
+    for (const [id, entry] of [
+      ['model-version', { version: 'v2' }],
+      ['model-name', { name: 'named-model' }],
+    ]) {
+      const res = await call('POST', '/api/resources', {
+        body: {
+          id, kind: 'model', name: entry.name || id, version: entry.version,
+          endpoint: 'https://model.test/v1',
+          kind_config: { model: { provider_mode: 'openai_compatible' } },
+        },
+      })
+      expect(res.status, id).toBe(200)
+    }
+
     const openai = {
       provider_mode: 'openai_compatible',
       endpoint: 'https://model.test/v1',
@@ -725,16 +750,62 @@ describe('knowledge and resources', () => {
       { ...openai, endpoint: 'file:///tmp/model' },
       { ...openai, provider_mode: 'bogus' },
       { ...openai, api_key_env: 'not a var!' },
+      { ...openai, timeout_ms: -1 },
+      { ...openai, max_tokens: -1 },
+      { ...openai, targets: [{ name: '' }] },
+      { ...openai, targets: [{ name: 'primary', weight: -1 }] },
+      { ...openai, targets: [null] },
+      { ...openai, targets: [{ name: 'primary', weight: 'not-a-number' }] },
+      // No model id at any resolution level.
+      { ...openai, model_id: undefined, version: undefined, name: '' },
     ]
     for (const [index, model] of bad.entries()) {
       const id = `bad-descriptor-${index}`
       const res = await call('POST', '/api/resources', {
-        body: { id, kind: 'model', name: 'bad', kind_config: { model } },
+        body: { id, kind: 'model', name: model.name === '' ? '' : 'bad', kind_config: { model } },
       })
       expect(res.status, `descriptor ${index}`).toBe(400)
       expect(res.json, `descriptor ${index}`).toEqual({ code: 'invalid_kind_config' })
       expect(stub.state.fixtures.resources.some((r) => r.id === id), `descriptor ${index}`).toBe(false)
     }
+  })
+
+  it('resolves an omitted provider_mode against the instance router mode', async () => {
+    // Mirrors AGENTHUB_MODEL_ROUTER_MODE: with an openai_compatible instance,
+    // an entry that leaves provider_mode blank must still carry endpoint+id.
+    const setMode = await call('POST', '/__e2e/model-router-mode', { body: { mode: 'openai_compatible' } })
+    expect(setMode.status).toBe(200)
+    expect(setMode.json.mode).toBe('openai_compatible')
+
+    const missing = await call('POST', '/api/resources', {
+      body: { id: 'instance-mode-missing', kind: 'model', name: 'blank-mode', kind_config: { model: {} } },
+    })
+    expect(missing.status).toBe(400)
+    expect(missing.json).toEqual({ code: 'invalid_kind_config' })
+
+    const valid = await call('POST', '/api/resources', {
+      body: {
+        id: 'instance-mode-valid', kind: 'model', name: 'blank-mode-valid',
+        kind_config: { model: { endpoint: 'https://model.test/v1', model_id: 'gpt' } },
+      },
+    })
+    expect(valid.status).toBe(200)
+
+    const bogus = await call('POST', '/__e2e/model-router-mode', { body: { mode: 'bogus' } })
+    expect(bogus.status).toBe(400)
+  })
+
+  it('restores the env instance mode on reset', async () => {
+    await call('POST', '/__e2e/model-router-mode', { body: { mode: 'openai_compatible' } })
+    expect(stub.state.modelRouterMode).toBe('openai_compatible')
+    await fetch(url('/__e2e/reset'), { method: 'POST' })
+    expect(['mock', 'openai_compatible']).toContain(stub.state.modelRouterMode)
+    // The reset uses the environment, so a stub started under an explicit
+    // E2E_MODEL_PROVIDER_MODE returns to that value rather than always mock.
+    expect(stub.state.modelRouterMode).toBe(
+      ['mock', 'openai_compatible'].includes(process.env.E2E_MODEL_PROVIDER_MODE || '')
+        ? process.env.E2E_MODEL_PROVIDER_MODE : 'mock',
+    )
   })
 })
 

@@ -112,23 +112,31 @@ jobs:
 
       # The workbench needs a backend to render past login, so the gate also
       # scans a dev-only fixture page that needs neither backend nor login.
-      - name: Start the workbench dev server
-        working-directory: web
+      # Start the dev server and scan in ONE step: GitHub Actions gives no
+      # guarantee that a background process launched in a previous step is
+      # still alive here, so a runner hiccup could turn into a false red.
+      # `trap` tears the server down on every exit path (success or failure).
+      - name: Render scan (workbench + fixture light/dark, strict)
         run: |
+          cd web
           bun run dev --port 5173 --strictPort > /tmp/ab-vite.log 2>&1 &
+          DEV_PID=$!
+          trap 'kill "$DEV_PID" 2>/dev/null || true; wait "$DEV_PID" 2>/dev/null || true' EXIT
+          ready=0
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:5173/fixture.html >/dev/null 2>&1; then
               echo "dev server ready after ${attempt}s"
-              exit 0
+              ready=1
+              break
             fi
             sleep 1
           done
-          echo "dev server did not become ready; log follows" >&2
-          cat /tmp/ab-vite.log >&2
-          exit 1
-
-      - name: Render scan (workbench + fixture light/dark, strict)
-        run: |
+          if [ "$ready" -ne 1 ]; then
+            echo "dev server did not become ready; log follows" >&2
+            cat /tmp/ab-vite.log >&2
+            exit 1
+          fi
+          cd ..
           bash scripts/impeccable.sh \
             http://127.0.0.1:5173/ \
             http://127.0.0.1:5173/fixture.html \

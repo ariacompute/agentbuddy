@@ -11,6 +11,7 @@ import {
   setModelProviderMode,
   switchModelAuthMode,
   withModelApiKey,
+  MAX_MODEL_API_KEY_BYTES,
 } from '../src/lib/model-config.js'
 
 describe('model config helpers', () => {
@@ -190,6 +191,23 @@ describe('model config helpers', () => {
       { provider_mode: 'openai_compatible', api_key_env: 'not a var!' },
       'direct',
     )).toEqual([])
+  })
+
+  it('mirrors the server 4096-byte direct-key ceiling', () => {
+    const form = { kind: 'model', endpoint: 'https://api.example/v1' }
+    const model = { provider_mode: 'openai_compatible' }
+    expect(MAX_MODEL_API_KEY_BYTES).toBe(4096)
+    expect(invalidFieldPaths(form, { ...model, api_key: 'a'.repeat(4096) }, 'direct')).toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: 'a'.repeat(4097) }, 'direct'))
+      .toEqual(['model.api_key'])
+    // Go counts bytes, not JS code units: 1366 three-byte glyphs exceed the
+    // cap even though the string is only 1366 characters long.
+    expect(invalidFieldPaths(form, { ...model, api_key: '中'.repeat(1365) }, 'direct')).toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: '中'.repeat(1366) }, 'direct'))
+      .toEqual(['model.api_key'])
+    // env mode owns api_key_env, not the direct key.
+    expect(invalidFieldPaths(form, { ...model, api_key: 'a'.repeat(4097) }, 'env')).toEqual([])
+    expect(invalidFieldPaths({ kind: 'agent' }, { api_key: 'a'.repeat(4097) }, 'direct')).toEqual([])
   })
 
   it('builds the kind_config block for both provider modes', () => {

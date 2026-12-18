@@ -170,7 +170,7 @@ cd web && bun install && bun run build  # build web/dist, embedded into the bina
 cd desktop && bun install
 bun run icons                           # derive Tauri icons from assets/app-icon.png
 bun run build                           # tauri build for the host platform
-# bun run dev                           # dev mode also needs `bun run icons` first
+# bun run dev                           # dev mode also needs bun run icons first
 ```
 
 <div align="right">
@@ -201,9 +201,16 @@ bash scripts/impeccable.sh URL1 URL2        # render scan of several surfaces (U
 ```
 
 [Impeccable](https://impeccable.style) (`impeccable@4.9.1`, pinned) checks for
-UI anti-patterns and WCAG AA contrast. The **source scan** is static; the
-**render scan** drives a Chromium (auto-detected from the Playwright cache, or
-set `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH`) over the live app.
+UI anti-patterns and WCAG AA contrast. The **source scan** is static and runs
+**regex rules only** (write-pattern anti-patterns); element rules such as
+contrast, font size and touch targets need a parsed page and do not run there —
+0 findings is an undercount, not a clean bill of health. Element rules are
+covered by the render scan and the unit guards in `web/tests/style.spec.js`.
+The gate decision (`findings.length > 0` fails, four-level Chromium fallback)
+lives in `desktop/scripts/impeccable-gate.mjs`, covered by
+`desktop/tests/impeccable-gate.spec.js`. The **render scan** drives a Chromium
+(auto-detected from the Playwright cache, or set `IMPECCABLE_BROWSER` /
+`PUPPETEER_EXECUTABLE_PATH`) over the live app.
 Because the workbench needs a backend to get past login, a dev-only fixture
 page at `/fixture.html` renders the design-system surfaces (buttons, cards,
 messages, status dots, fields, tables) with no backend or login; scan it and

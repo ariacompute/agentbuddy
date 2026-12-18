@@ -28,8 +28,8 @@ It is a professional instrument, not a consumer landing page. That intent dictat
 
 - Dark base: `--bg-base #050505`, `--bg-surface #0d0d0d`, `--bg-elevated #161616`.
 - Strokes: `--stroke-1/2/3` are white at 8% / 16% / 30% opacity.
-- Text: `--text-1 #ffffff`, `--text-2` white 70%, `--text-3` white 44% (dark theme).
-  Light theme inverts the same ladder (`--text-3` black 52%). See the contrast note below.
+- Text: `--text-1 #ffffff`, `--text-2` white 70%, `--text-3` white 52% (dark theme).
+  Light theme inverts the same ladder (`--text-3` black 60%). See the contrast note below.
 - `--accent` is pure white/black; `--accent-soft/-softer` are white/black at low opacity.
 - The **kind ladder** (`--grade-*` = `#ffffff → #cccccc → #999999 → #666666 → #454545 → #2e2e2e`)
   encodes resource kinds and status on one grey ramp, so the eye never learns a second
@@ -88,6 +88,14 @@ its reason here.
 
 - **2026-12-18**: initial contract authored with the impeccable gate rollout (source
   scan baseline 0 findings; render scan gate added via `scripts/impeccable.sh`).
+- **Source-scan scope (2026-12-18):** impeccable's source scan on `web/src` and
+  `index.html` runs **regex rules only** (e.g. `gradient-text`); element rules that
+  need a parsed page (contrast, font size, touch targets) do not run there, so
+  "0 findings" from `bun run audit` is an **undercount, not a clean bill of health**.
+  We deliberately keep `.vue` on the regex engine so the write-pattern rules and
+  line numbers are not lost; element rules are covered by the render scan (login
+  shell + `fixture.html`, light/dark) and by the unit guards in `tests/style.spec.js`
+  (monochrome, touch targets, focus ring, fixture class coverage, WCAG AA on `--text-3`).
 - **Contrast fix (2026-12-18):** the render scan flagged secondary text (`--text-3`)
   at 4.2–4.3:1, below WCAG AA 4.5:1, on both themes. Dark `--text-3` was promoted
   from white 0.44 → 0.52 and light from black 0.52 → 0.60 (≈5.5–5.7:1 measured),

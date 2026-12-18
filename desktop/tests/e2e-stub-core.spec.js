@@ -3,7 +3,7 @@
 // here nothing listens on a socket.
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createState, nextId, recordRequest, resetState } from '../e2e/stub/state.mjs'
+import { createState, modelRouterModeFromEnv, nextId, recordRequest, resetState } from '../e2e/stub/state.mjs'
 import {
   FAILURE_MODES, pushSseEvent, recordedRequests, resetScenarios, resolveScenario, setScenario,
 } from '../e2e/stub/scenarios.mjs'
@@ -31,6 +31,19 @@ afterEach(() => {
 })
 
 describe('stub state', () => {
+  it('resolves the instance provider mode from injected environment', () => {
+    expect(modelRouterModeFromEnv({})).toBe('mock')
+    expect(modelRouterModeFromEnv({ E2E_MODEL_PROVIDER_MODE: 'openai_compatible' }))
+      .toBe('openai_compatible')
+    expect(modelRouterModeFromEnv({ AGENTHUB_MODEL_ROUTER_MODE: 'openai_compatible' }))
+      .toBe('openai_compatible')
+    expect(modelRouterModeFromEnv({ E2E_MODEL_PROVIDER_MODE: 'bogus' })).toBe('mock')
+    // The stub-only override wins over the server-compatible name.
+    expect(modelRouterModeFromEnv({
+      E2E_MODEL_PROVIDER_MODE: 'mock', AGENTHUB_MODEL_ROUTER_MODE: 'openai_compatible',
+    })).toBe('mock')
+  })
+
   it('starts from one deterministic world', () => {
     const state = createState()
     expect(state.counter).toBe(100)

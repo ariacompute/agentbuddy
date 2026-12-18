@@ -104,6 +104,8 @@ desktop/
   `api_key_configured` 为真时带 `clear_api_key`、显式「清除已保存密钥」同样发 `clear_api_key`；
   表单提交前清洗只读派生字段与失效凭证字段。必填项（名称；`openai_compatible` 的 endpoint；
   直填模式且无已存密钥时的 api_key）在本地校验并聚焦首个缺失输入，错误文案走 13 语 copy 表；
+  `invalidFieldPaths` 还镜像服务端 4096 **字节**上限（Go `len`，用 `TextEncoder` 计 UTF-8 字节，
+  不是 JS 字符数），超限时 `model.api_key` 走 `resourceInvalidApiKeyLength` 13 语 copy 表；
   服务端 `credential_encryption_unavailable` / `model_provider_credential_unavailable` 经
   `server-errors-copy.js` 本地化。编辑前先 `GET /api/resources/{id}` 取完整记录，`PUT` 保留
   其余字段；同一时间只允许一个新建/编辑请求在途。
@@ -135,8 +137,9 @@ desktop/
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
   `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1268** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（16296 条语句、3349 个分支、662 个函数、16296 行；
-  分支写区间而不是单值：本机两次实测（并行 / 串行）均 3349，机器与并发度不同会有小幅浮动；
+  语句/行 **100%**、分支 **100%**、函数 **100%**（16304 条语句、3357 个分支、663 个函数、16304 行；
+  分支写区间而不是单值：历史基线两次实测（并行 / 串行）均 3349，另一环境实测 3350；v15 修复补齐单元守卫后实测 3357；
+  机器与并发度不同会有小幅浮动；
   门禁只钉四项 100%，数字仅作量级记录）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
@@ -182,7 +185,11 @@ desktop/
   **禁止 `@latest`**（CI 用 `bun install --frozen-lockfile`，漂移会直接红）；脚本 `bun run audit`
   （源码扫 `src` + `index.html`）与 `bun run audit:live`（扫 `IMPECCABLE_URL`），统一由
   `scripts/impeccable.sh` 调用——它显式解析 JSON，任一 finding（含 advisory）即退出 1（原生退出码
-  对 advisory 是 0，不能信）。渲染扫描需要 Chromium：脚本依次找 `PUPPETEER_EXECUTABLE_PATH`、
+  对 advisory 是 0，不能信）。判定与 Chromium 回退抽成 `desktop/scripts/impeccable-gate.mjs` 的纯函数，
+  `desktop/tests/impeccable-gate.spec.js` 覆盖 findings 非空 / 非法 JSON / 非数组 / 四级回退；
+  `impeccable.sh` 只负责调用。**源码扫描只跑正则规则（写法类反模式），对比度 / 字号 / 触控这类元素规则
+  不在源码上执行，0 findings 是 undercount 不是合格证明**；元素规则由渲染扫描与 `tests/style.spec.js`
+  的夹具类名 / WCAG 对比度单元守卫负责。渲染扫描需要 Chromium：脚本依次找 `PUPPETEER_EXECUTABLE_PATH`、
   `IMPECCABLE_BROWSER`、Playwright 缓存、系统浏览器；`AB_IMPECCABLE_STRICT=1` 时找不到浏览器直接失败
   （CI 的 `impeccable` job 即如此），否则跳过渲染段。**工作台需后端才能越过登录**，故有 dev-only
   夹具 `web/fixture.html`（用真实类名渲染按钮/卡片/消息/状态点/表单/表格，含 `?theme=dark`），
@@ -202,8 +209,9 @@ desktop/
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
   `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **510** 用例、
-  **3822** 语句、**1418** 分支、**270** 函数），`bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。分支写区间而不是单值：本机实测 1418，另一环境可能 ±1；
+  **4003** 语句、**1519** 分支、**289** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。分支写区间而不是单值：历史基线实测 1418 / 另一环境 1419；
+  v15 修复补齐门禁 / 桩的单元守卫后实测 1519；
   门禁只钉四项 100%，不钉随机器 / 并发度漂移的单值。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -257,7 +265,12 @@ desktop/
   只按已存密钥回派生标志 `api_key_configured: true`；空 key 保留已存值，`clear_api_key` 或非空
   `api_key_env` 清除已存值；非空 `api_key` 与 `clear_api_key`/`api_key_env` 同现、非
   `openai_compatible` 模式带直填 key、或 key 超过 4096 字符时回 400 `invalid_kind_config`
-  （`ERROR_CONTRACT.invalidKindConfig`）且不改动已存密钥。`stub-contract` / `cross-repo-contract`
+  （`ERROR_CONTRACT.invalidKindConfig`）且不改动已存密钥。describe 级规则也镜像 `validateModel`：
+  `timeout_ms` / `max_tokens` 为负、`targets[].name` 为空、`targets[].weight` 为负一律 400，
+  `model_id` 按 descriptor → entry.version → entry.name 回退解析；实例级 provider mode 来自
+  `E2E_MODEL_PROVIDER_MODE`（优先）或 `AGENTHUB_MODEL_ROUTER_MODE`（均只接受
+  `mock` / `openai_compatible`，其余回 `mock`），条目自身 `provider_mode` 优先、留空才用实例默认值，
+  `/__e2e/reset` 会复原。`stub-contract` / `cross-repo-contract`
   与 `desktop/tests/e2e-stub-http.spec.js` 钉住这些语义。
 - **截图必须拍「证明了是自己那一屏」的屏**：`specs/screenshots.spec.js` 在每次落快门前断言两件事——
   顶栏标题等于该路由在侧栏里的文案（`driver/selectors.mjs` 的 `NAV` 表，13 语同源），详情页
