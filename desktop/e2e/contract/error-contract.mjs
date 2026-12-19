@@ -33,4 +33,9 @@ export const ERROR_CONTRACT = {
     code: 'invalid_kind_config',
     why: 'a model credential combination the registry refuses before saving',
   },
+  invalidEntry: {
+    status: 400,
+    code: 'invalid_entry',
+    why: 'a resource write without a name (agenthub checks this before validateModel)',
+  },
 }

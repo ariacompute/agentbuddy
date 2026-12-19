@@ -70,4 +70,13 @@ describe('errors', () => {
       expect(errorsCopy.en[CODE_KEYS[code]], `${code} en label`).toBeTruthy()
     }
   })
+
+  it('localises invalid_entry in all 13 languages', () => {
+    expect(CODE_KEYS.invalid_entry).toBe('invalidEntry')
+    expect(Object.keys(errorsCopy)).toHaveLength(13)
+    for (const [lang, copy] of Object.entries(errorsCopy)) {
+      expect(copy.invalidEntry, `${lang} invalidEntry`).toBeTruthy()
+      expect(copy.invalidEntry, `${lang} invalidEntry`).not.toBe('invalid_entry')
+    }
+  })
 })

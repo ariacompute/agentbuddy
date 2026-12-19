@@ -294,6 +294,8 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
       { ...openai, provider_mode: 'bogus' },
       { ...openai, api_key_env: 'not a var!' },
       { ...openai, endpoint: undefined },
+      { ...openai, api_key: '中'.repeat(1366) },
+      { ...openai, api_key: '中'.repeat(4096) },
     ]
     for (const [index, model] of bad.entries()) {
       const answer = await post('/api/resources', {
@@ -304,6 +306,21 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
       expect(answer.status, `descriptor ${index}`).toBe(ERROR_CONTRACT.invalidKindConfig.status)
       expect(await answer.json(), `descriptor ${index}`).toEqual({ code: ERROR_CONTRACT.invalidKindConfig.code })
     }
+  })
+
+  it('refuses a resource with a blank name with the shared machine code', async () => {
+    const answer = await post('/api/resources', {
+      kind: 'model',
+      name: '   ',
+      kind_config: {
+        model: {
+          provider_mode: 'openai_compatible',
+          endpoint: 'https://model.test/v1',
+        },
+      },
+    })
+    expect(answer.status).toBe(ERROR_CONTRACT.invalidEntry.status)
+    expect(await answer.json()).toEqual({ code: ERROR_CONTRACT.invalidEntry.code })
   })
 
   it('replaces the whole record on PUT, so an omitted status stays omitted', async () => {

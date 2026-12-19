@@ -523,9 +523,9 @@ describe('knowledge and resources', () => {
   })
 
   it('creates with a generated id, and with the client-supplied one', async () => {
-    const generated = await call('POST', '/api/resources', { body: {} })
+    const generated = await call('POST', '/api/resources', { body: { name: 'generated' } })
     const row = stub.state.fixtures.resources.find((r) => r.id === generated.json.id)
-    expect(row).toMatchObject({ name: 'unnamed', kind: 'custom', display_name: '' })
+    expect(row).toMatchObject({ name: 'generated', kind: 'custom', display_name: 'generated' })
 
     const named = await call('POST', '/api/resources', { body: { name: 'x', display_name: 'X', kind: 'skill' } })
     expect(stub.state.fixtures.resources.find((r) => r.id === named.json.id)).toMatchObject({ display_name: 'X' })
@@ -533,6 +533,26 @@ describe('knowledge and resources', () => {
     const explicit = await call('POST', '/api/resources', { body: { id: 'resource-client-1', name: 'y' } })
     expect(explicit.json.id).toBe('resource-client-1')
     expect(stub.state.fixtures.resources.at(-1).display_name).toBe('y')
+  })
+
+  it('refuses a blank name as invalid_entry before model descriptor rules', async () => {
+    const openai = {
+      provider_mode: 'openai_compatible',
+      endpoint: 'https://model.test/v1',
+    }
+    const created = await call('POST', '/api/resources', {
+      body: { id: 'blank-name', kind: 'model', name: '   ', kind_config: { model: openai } },
+    })
+    expect(created.status).toBe(400)
+    expect(created.json).toEqual({ code: 'invalid_entry' })
+    expect(stub.state.fixtures.resources.some((r) => r.id === 'blank-name')).toBe(false)
+
+    const updated = await call('PUT', '/api/resources/resource-1', {
+      body: { kind: 'agent', name: '', kind_config: { agent: { mcp: [] } } },
+    })
+    expect(updated.status).toBe(400)
+    expect(updated.json).toEqual({ code: 'invalid_entry' })
+    expect((await call('GET', '/api/resources/resource-1')).json.name).toBe('planner')
   })
 
   it('answers a batch lookup in request order, naming what it cannot see', async () => {
@@ -667,6 +687,11 @@ describe('knowledge and resources', () => {
       { provider_mode: undefined, api_key: 'sk' },
       { api_key: 'sk', clear_api_key: true },
       { api_key: 'a'.repeat(4097) },
+      // Go len(string) counts UTF-8 bytes: 1366 three-byte glyphs exceed the
+      // 4096-byte cap even though JS .length is only 1366 characters.
+      { api_key: '中'.repeat(1366) },
+      // 4096 glyphs are 12 KiB on the wire; JS .length alone would accept them.
+      { api_key: '中'.repeat(4096) },
     ]
     for (const [index, patch] of bad.entries()) {
       const id = `bad-model-${index}`
@@ -756,18 +781,27 @@ describe('knowledge and resources', () => {
       { ...openai, targets: [{ name: 'primary', weight: -1 }] },
       { ...openai, targets: [null] },
       { ...openai, targets: [{ name: 'primary', weight: 'not-a-number' }] },
-      // No model id at any resolution level.
-      { ...openai, model_id: undefined, version: undefined, name: '' },
     ]
     for (const [index, model] of bad.entries()) {
       const id = `bad-descriptor-${index}`
       const res = await call('POST', '/api/resources', {
-        body: { id, kind: 'model', name: model.name === '' ? '' : 'bad', kind_config: { model } },
+        body: { id, kind: 'model', name: 'bad', kind_config: { model } },
       })
       expect(res.status, `descriptor ${index}`).toBe(400)
       expect(res.json, `descriptor ${index}`).toEqual({ code: 'invalid_kind_config' })
       expect(stub.state.fixtures.resources.some((r) => r.id === id), `descriptor ${index}`).toBe(false)
     }
+
+    const badUpdate = await call('PUT', '/api/resources/resource-2', {
+      body: {
+        kind: 'model',
+        name: 'bad-update',
+        kind_config: { model: { ...openai, endpoint: 'ftp://model.test/v1' } },
+      },
+    })
+    expect(badUpdate.status).toBe(400)
+    expect(badUpdate.json).toEqual({ code: 'invalid_kind_config' })
+    expect((await call('GET', '/api/resources/resource-2')).json.name).toBe('refund-skill')
   })
 
   it('resolves an omitted provider_mode against the instance router mode', async () => {

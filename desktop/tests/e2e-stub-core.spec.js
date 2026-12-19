@@ -286,5 +286,6 @@ describe('error contract', () => {
     expect(ERROR_CONTRACT.notFound).toMatchObject({ status: 404, code: 'not_found' })
     expect(ERROR_CONTRACT.duplicate).toMatchObject({ status: 400, code: 'resource_already_exists' })
     expect(ERROR_CONTRACT.invalidKindConfig).toMatchObject({ status: 400, code: 'invalid_kind_config' })
+    expect(ERROR_CONTRACT.invalidEntry).toMatchObject({ status: 400, code: 'invalid_entry' })
   })
 })

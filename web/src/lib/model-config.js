@@ -19,10 +19,11 @@ export const FIELD_INPUT_IDS = {
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-// agenthub measures the direct key in bytes (Go len), not JS code units.
-// Mirrored here so an over-long key is rejected before the request is sent.
+// agenthub trims the direct key before measuring it in UTF-8 bytes (Go len),
+// not JS code units. Mirrored here so an over-long key is rejected before the
+// request is sent.
 export const MAX_MODEL_API_KEY_BYTES = 4096
-const utf8Bytes = (value) => new TextEncoder().encode(String(value ?? '')).length
+const utf8Bytes = (value) => new TextEncoder().encode(value).length
 
 export function fieldErrorId(path) {
   return `field-error-${String(path).replace(/[^a-z0-9]+/gi, '-')}`
@@ -159,7 +160,7 @@ export function invalidFieldPaths(form, model, authMode) {
     const env = text(model?.api_key_env)
     if (env && !ENV_NAME_RE.test(env)) paths.push('model.api_key_env')
   }
-  if (authMode === 'direct' && utf8Bytes(model?.api_key) > MAX_MODEL_API_KEY_BYTES) {
+  if (authMode === 'direct' && utf8Bytes(text(model?.api_key)) > MAX_MODEL_API_KEY_BYTES) {
     paths.push('model.api_key')
   }
   return paths

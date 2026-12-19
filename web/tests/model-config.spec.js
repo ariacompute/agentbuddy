@@ -205,6 +205,17 @@ describe('model config helpers', () => {
     expect(invalidFieldPaths(form, { ...model, api_key: '中'.repeat(1365) }, 'direct')).toEqual([])
     expect(invalidFieldPaths(form, { ...model, api_key: '中'.repeat(1366) }, 'direct'))
       .toEqual(['model.api_key'])
+    // agenthub trims before measuring (strings.TrimSpace), so padding around a
+    // key that fits after trim is accepted instead of being rejected locally.
+    expect(invalidFieldPaths(
+      form,
+      { ...model, api_key: `${' '.repeat(4097)}${'a'.repeat(4096)}  ` },
+      'direct',
+    )).toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: ' '.repeat(5000) }, 'direct')).toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: ` ${'中'.repeat(1365)} ` }, 'direct')).toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: ` ${'中'.repeat(1366)} ` }, 'direct'))
+      .toEqual(['model.api_key'])
     // env mode owns api_key_env, not the direct key.
     expect(invalidFieldPaths(form, { ...model, api_key: 'a'.repeat(4097) }, 'env')).toEqual([])
     expect(invalidFieldPaths({ kind: 'agent' }, { api_key: 'a'.repeat(4097) }, 'direct')).toEqual([])

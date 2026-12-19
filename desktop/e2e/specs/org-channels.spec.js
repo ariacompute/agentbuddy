@@ -181,6 +181,29 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
     })
   })
 
+  it('shows the localised invalid_entry copy inline', async () => {
+    await step(wd, 'org-invalid-entry-error', async () => {
+      if (!proxy.isStub) return
+      await proxy.scenario('POST /api/resources', 'server_error', {
+        status: 400,
+        code: 'invalid_entry',
+      })
+      try {
+        await openOrg()
+        await type(wd, CSS, '.card.stack input[type="text"]', 'e2e-agent')
+        await clickContaining(wd, t('ops', 'resourceCreate'), { tag: 'button' })
+        await waitFor(
+          async () => (await pageText(wd)).includes(errorMessage('invalid_entry')),
+          'the invalid_entry copy',
+          info.timeoutMs,
+        )
+        expect((await pageText(wd)).includes('invalid_entry')).toBe(false)
+      } finally {
+        await proxy.scenario('POST /api/resources', 'ok')
+      }
+    })
+  })
+
   it.skipIf(!fixtures)('searches the catalogue on the server and states the window it got', async () => {
     await step(wd, 'org-search', async () => {
       const range = (from, to, total) => t('org', 'pageRange')

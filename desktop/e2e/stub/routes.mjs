@@ -347,17 +347,6 @@ function modelText(value) {
   return String(value ?? '').trim()
 }
 
-// agenthub resolves a model id from the descriptor, then entry.version, then
-// entry.name. Keeping the fallback in one helper makes the resolution fully
-// unit-testable instead of hiding short-circuit branches in validateModel.
-function effectiveModelId(model, body) {
-  const own = modelText(model?.model_id)
-  if (own) return own
-  const version = modelText(body?.version)
-  if (version) return version
-  return modelText(body?.name)
-}
-
 // Instance default wins only when the entry itself omits/blank provider_mode;
 // matches agenthub's EffectiveProviderModeWith (kinds.go).
 function modelProviderMode(s, model) {
@@ -377,6 +366,10 @@ function invalidModelConfig() {
   return code(ERROR_CONTRACT.invalidKindConfig.code, ERROR_CONTRACT.invalidKindConfig.status)
 }
 
+function invalidEntry() {
+  return code(ERROR_CONTRACT.invalidEntry.code, ERROR_CONTRACT.invalidEntry.status)
+}
+
 function presentResource(s, row) {
   const config = row.kind_config
   const model = config && config.model
@@ -389,12 +382,38 @@ function presentResource(s, row) {
   return { ...row, kind_config: { ...config, model: shaped } }
 }
 
-// validateModelCredential mirrors agenthub's TakeModelAPIKey + validateModel
-// before anything is mutated: provider_mode whitelist, http(s) endpoint when
-// OpenAI-compatible, valid environment variable name, and the write-only key
-// rules (length, mutual exclusion with clear_api_key/api_key_env, only on
-// openai_compatible).
+// validateModelCredential mirrors agenthub's TakeModelAPIKey legacy implicit
+// mode before anything is mutated: a submitted direct key is mutually
+// exclusive with clear_api_key/api_key_env, only allowed on
+// openai_compatible, and at most 4096 UTF-8 bytes (Go len on the trimmed key).
 function validateModelCredential(s, body) {
+  const config = body.kind_config
+  const model = config && config.model
+  if (!model) return null
+  const mode = modelProviderMode(s, model)
+  const env = modelText(model.api_key_env)
+  const key = modelText(model.api_key)
+  const clear = Boolean(model.clear_api_key)
+  if (key && (clear || Buffer.byteLength(key, 'utf8') > MAX_MODEL_API_KEY_LEN || env || mode !== 'openai_compatible')) {
+    return invalidModelConfig()
+  }
+  return null
+}
+
+// agenthub's Upsert rejects a blank name as invalid_entry before it reaches
+// validateModel; the console always sends a name, so the stub only produces
+// this code for direct API callers (cross-repo contract).
+function validateEntryName(body) {
+  if (!modelText(body?.name)) return invalidEntry()
+  return null
+}
+
+// validateModelDescriptor mirrors agenthub's validateModel after the name
+// check: provider_mode whitelist, http(s) endpoint when OpenAI-compatible,
+// valid environment variable name, and the descriptor limits (negative budgets,
+// unnamed/negatively-weighted targets). The model_id fallback to the entry name
+// cannot be empty once the name has passed validateEntryName.
+function validateModelDescriptor(s, body) {
   const config = body.kind_config
   const model = config && config.model
   if (!model) return null
@@ -403,19 +422,9 @@ function validateModelCredential(s, body) {
   if (mode === 'openai_compatible') {
     const endpoint = modelText(model.endpoint) || modelText(body.endpoint)
     if (!endpoint || !isHTTPURL(endpoint)) return invalidModelConfig()
-    if (!effectiveModelId(model, body)) return invalidModelConfig()
   }
   const env = modelText(model.api_key_env)
   if (env && !MODEL_ENV_NAME.test(env)) return invalidModelConfig()
-  const key = modelText(model.api_key)
-  const clear = Boolean(model.clear_api_key)
-  if (key) {
-    if (clear || key.length > MAX_MODEL_API_KEY_LEN || env || mode !== 'openai_compatible') {
-      return invalidModelConfig()
-    }
-  }
-  // Descriptor limits mirror agenthub validateModel() exactly: negative
-  // budgets and unnamed/negatively-weighted targets are refused before save.
   const numeric = (value) => (value === undefined || value === null || value === '' ? 0 : Number(value))
   if (numeric(model.timeout_ms) < 0 || !Number.isFinite(numeric(model.timeout_ms))) return invalidModelConfig()
   if (numeric(model.max_tokens) < 0 || !Number.isFinite(numeric(model.max_tokens))) return invalidModelConfig()
@@ -529,13 +538,17 @@ add('POST', /^\/api\/resources$/, (s, ctx) => {
   // relies on that when it pre-generates one, and the duplicate refusal below
   // is only meaningful if the row keeps the id it was given.
   const id = body.id || nextId(s, 'resource')
-  const modelError = validateModelCredential(s, body)
-  if (modelError) return modelError
+  const credentialError = validateModelCredential(s, body)
+  if (credentialError) return credentialError
+  const nameError = validateEntryName(body)
+  if (nameError) return nameError
+  const descriptorError = validateModelDescriptor(s, body)
+  if (descriptorError) return descriptorError
   applyModelCredential(s, id, body)
   const row = {
-    name: body.name || 'unnamed',
+    name: body.name,
     kind: body.kind || 'custom',
-    display_name: body.display_name || body.name || '',
+    display_name: body.display_name || body.name,
     health: 'healthy',
     capabilities: [],
     persona: {},
@@ -553,8 +566,12 @@ add('PUT', /^\/api\/resources\/([^/]+)$/, (s, ctx, m) => {
   const at = s.fixtures.resources.findIndex((r) => r.id === m[1] || r.ID === m[1])
   if (at < 0) return code('resource_not_found', 404)
   const body = jsonBody(ctx)
-  const modelError = validateModelCredential(s, body)
-  if (modelError) return modelError
+  const credentialError = validateModelCredential(s, body)
+  if (credentialError) return credentialError
+  const nameError = validateEntryName(body)
+  if (nameError) return nameError
+  const descriptorError = validateModelDescriptor(s, body)
+  if (descriptorError) return descriptorError
   applyModelCredential(s, m[1], body)
   // Whole-record replacement, as agenthub's handler does it. Whatever the body
   // omits is gone afterwards — including `status`, which is why the workbench

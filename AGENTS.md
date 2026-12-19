@@ -104,8 +104,8 @@ desktop/
   `api_key_configured` 为真时带 `clear_api_key`、显式「清除已保存密钥」同样发 `clear_api_key`；
   表单提交前清洗只读派生字段与失效凭证字段。必填项（名称；`openai_compatible` 的 endpoint；
   直填模式且无已存密钥时的 api_key）在本地校验并聚焦首个缺失输入，错误文案走 13 语 copy 表；
-  `invalidFieldPaths` 还镜像服务端 4096 **字节**上限（Go `len`，用 `TextEncoder` 计 UTF-8 字节，
-  不是 JS 字符数），超限时 `model.api_key` 走 `resourceInvalidApiKeyLength` 13 语 copy 表；
+  `invalidFieldPaths` 还镜像服务端 4096 **字节**上限（Go `len` 量 `strings.TrimSpace` 后的密钥，
+  用 `TextEncoder` 计 UTF-8 字节，不是 JS 字符数；空白填充不计入），超限时 `model.api_key` 走 `resourceInvalidApiKeyLength` 13 语 copy 表；
   服务端 `credential_encryption_unavailable` / `model_provider_credential_unavailable` 经
   `server-errors-copy.js` 本地化。编辑前先 `GET /api/resources/{id}` 取完整记录，`PUT` 保留
   其余字段；同一时间只允许一个新建/编辑请求在途。
@@ -136,11 +136,10 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1268** 条用例）：
+  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1275** 条用例）：
   语句/行 **100%**、分支 **100%**、函数 **100%**（16304 条语句、3357 个分支、663 个函数、16304 行；
-  分支写区间而不是单值：历史基线两次实测（并行 / 串行）均 3349，另一环境实测 3350；v15 修复补齐单元守卫后实测 3357；
-  机器与并发度不同会有小幅浮动；
-  门禁只钉四项 100%，数字仅作量级记录）；
+  分支数随机器与并发度不同有小幅浮动（本机并行 / 串行实测 3357；历史基线 3349 / 3350 / 3357 / 3359），
+  不写单值；门禁只钉四项 100%，数字仅作量级记录）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
   **四项须保持 100%**，回落时先看报告里的未覆盖行再补用例，`test.coverage` **没有 exclude**，
@@ -208,10 +207,10 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；26 spec / **510** 用例、
-  **4003** 语句、**1519** 分支、**289** 函数），`bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。分支写区间而不是单值：历史基线实测 1418 / 另一环境 1419；
-  v15 修复补齐门禁 / 桩的单元守卫后实测 1519；
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；27 spec / **532** 用例、
+  **4024** 语句、**1525** 分支、**291** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。分支数随机器与并发度不同有小幅浮动（本机实测 1525；
+  历史基线 1418 / 1419 / 1519 / 1520 / 1525），不写单值；
   门禁只钉四项 100%，不钉随机器 / 并发度漂移的单值。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -264,8 +263,10 @@ desktop/
   `api_key_env`，但 `GET` / `POST` / `PUT` 的响应一律剥掉 `api_key`、`clear_api_key`、`api_key_configured`，
   只按已存密钥回派生标志 `api_key_configured: true`；空 key 保留已存值，`clear_api_key` 或非空
   `api_key_env` 清除已存值；非空 `api_key` 与 `clear_api_key`/`api_key_env` 同现、非
-  `openai_compatible` 模式带直填 key、或 key 超过 4096 字符时回 400 `invalid_kind_config`
-  （`ERROR_CONTRACT.invalidKindConfig`）且不改动已存密钥。describe 级规则也镜像 `validateModel`：
+  `openai_compatible` 模式带直填 key、或 key（trim 后）超过 4096 **字节**（UTF-8，Go `len`，不是
+  JS 字符数）时回 400 `invalid_kind_config`（`ERROR_CONTRACT.invalidKindConfig`）且不改动已存密钥。
+  空 `name`（trim 后）按服务端 `upsert` 次序在模型规则之前回 400 `invalid_entry`
+  （`ERROR_CONTRACT.invalidEntry`），客户端 13 语 `invalidEntry` 文案在 E2E 中可达。describe 级规则也镜像 `validateModel`：
   `timeout_ms` / `max_tokens` 为负、`targets[].name` 为空、`targets[].weight` 为负一律 400，
   `model_id` 按 descriptor → entry.version → entry.name 回退解析；实例级 provider mode 来自
   `E2E_MODEL_PROVIDER_MODE`（优先）或 `AGENTHUB_MODEL_ROUTER_MODE`（均只接受

@@ -83,6 +83,7 @@ const ERROR_KEYS = {
   resource_not_found: 'resourceNotFound',
   invalid_kind: 'invalidKind',
   invalid_kind_config: 'invalidKindConfig',
+  invalid_entry: 'invalidEntry',
   credential_encryption_unavailable: 'credentialEncryptionUnavailable',
   model_provider_credential_unavailable: 'modelProviderCredentialUnavailable',
   schedule_not_found: 'scheduleNotFound',

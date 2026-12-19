@@ -163,6 +163,10 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       ['negative max_tokens', { ...openai, max_tokens: -1 }],
       ['target without a name', { ...openai, targets: [{ name: '' }] }],
       ['target with negative weight', { ...openai, targets: [{ name: 'primary', weight: -1 }] }],
+      // Go len(string) counts UTF-8 bytes: 4096 glyphs (12 KiB) or 1366 glyphs
+      // (4098 bytes) exceed the cap even when JS .length is at most 4096.
+      ['multibyte key over 4096 bytes', { ...openai, api_key: '中'.repeat(1366) }],
+      ['12 KiB direct key', { ...openai, api_key: '中'.repeat(4096) }],
     ]
     for (const [label, model] of bad) {
       const answer = await call('/api/resources', {
@@ -176,5 +180,23 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       expect(answer.status, `POST ${label}`).toBe(ERROR_CONTRACT.invalidKindConfig.status)
       expect(answer.body?.code, `${label} code`).toBe(ERROR_CONTRACT.invalidKindConfig.code)
     }
+  })
+
+  it('refuses a resource with a blank name as invalid_entry', async () => {
+    const answer = await call('/api/resources', {
+      method: 'POST',
+      body: {
+        kind: 'model',
+        name: '   ',
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible',
+            endpoint: 'https://model.test/v1',
+          },
+        },
+      },
+    })
+    expect(answer.status, 'POST a blank name').toBe(ERROR_CONTRACT.invalidEntry.status)
+    expect(answer.body?.code, 'invalid_entry code').toBe(ERROR_CONTRACT.invalidEntry.code)
   })
 })
