@@ -2,16 +2,43 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, cancelDialog, click, confirmDialog, navigateHash, pageText, remount, rootState,
+  CSS, cancelDialog, click, confirmDialog, navigateHash, pageFetch, pageText, remount, rootState,
   step, waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
 
 const { info, wd, proxy, reset, requests, fixtures } = e2eContext()
 
+/** A live server starts with an empty hub task store (and an earlier clear
+ * removes finished runs), while the list screen's controls only exist with at
+ * least one row. Drive one real A2A turn on the seeded demo agent when the
+ * store is empty so every journey above has a real record to act on. */
+async function ensureLiveTask() {
+  if (fixtures) return
+  const listed = await pageFetch(wd, '/api/tasks')
+  const tasks = Array.isArray(listed.body) ? listed.body : (listed.body?.tasks || [])
+  if (tasks.length > 0) return
+  const sent = await pageFetch(wd, '/a2a', {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'message/send',
+      params: {
+        message: { role: 'user', parts: [{ type: 'text', text: 'e2e live task' }] },
+        metadata: { resourceId: 'demo-agent' },
+      },
+    },
+  })
+  if (!sent.ok || sent.body?.error) {
+    throw new Error(`could not seed a live task: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`)
+  }
+}
+
 /** A fresh mount is what makes the "GET before clear, GET after clear"
  * assertion meaningful: re-setting the same hash fires no hashchange. */
 async function openList() {
+  await ensureLiveTask()
   await remount(wd, '/tasks', info.timeoutMs)
   if (proxy.isStub) {
     await waitFor(async () => (await requests()).some((r) => r.method === 'GET' && r.path === '/api/tasks'), 'task list fetch', info.timeoutMs)

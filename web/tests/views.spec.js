@@ -1481,8 +1481,7 @@ describe('ChannelsView', () => {
       kind: 'slack',
       threadId: undefined,
       signingKeyEnv: 'SLACK_SIGNING_KEY',
-      destination: undefined,
-      participants: ['agent-a', 'agent-b'],
+      config: { participants: ['agent-a', 'agent-b'] },
     })
     expect(listChannels).toHaveBeenCalled()
   })
@@ -1578,7 +1577,9 @@ describe('ChannelsView', () => {
     await wrapper.findAll('button').find((b) => b.text() === 'Create').trigger('click')
     await flushPromises()
 
-    expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({ name: 'Alerts', kind: 'sms', destination: '+15551234567' }))
+    expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Alerts', kind: 'sms', config: { destination: '+15551234567' },
+    }))
   })
 
   it('cancels the form without creating a channel', async () => {

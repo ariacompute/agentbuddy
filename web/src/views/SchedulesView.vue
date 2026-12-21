@@ -49,7 +49,10 @@ async function load() {
   error.value = ''
   try {
     const data = await listSchedules()
-    schedules.value = data?.schedules || []
+    // agenthub answers a bare array while older shapes wrap the rows under
+    // `schedules`; accept both so a shape change on one side cannot empty the
+    // screen.
+    schedules.value = Array.isArray(data) ? data : (data?.schedules || [])
   } catch (e) {
     error.value = errorMessage(e.code) || e.message
     loading.value = false

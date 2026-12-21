@@ -24,7 +24,18 @@ const lastDelivery = computed(() => props.deliveries[0])
 async function toggle() {
   saving.value = true
   try {
-    await updateChannel(props.channel.id, { ...props.channel, enabled: !props.channel.enabled })
+    // Send only the fields agenthub's update accepts: spreading the record
+    // would forward server-owned keys such as `ownerId`, which its strict
+    // decoder rejects. Undefined values are dropped by JSON.stringify, so an
+    // absent thread or config stays untouched on the server.
+    await updateChannel(props.channel.id, {
+      name: props.channel.name,
+      kind: props.channel.kind,
+      enabled: !props.channel.enabled,
+      threadId: props.channel.threadId,
+      signingKeyEnv: props.channel.signingKeyEnv,
+      config: props.channel.config,
+    })
     await workbench.refreshChannels()
   } finally {
     saving.value = false

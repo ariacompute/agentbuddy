@@ -360,6 +360,18 @@ describe('SchedulesView policy and detail edges', () => {
     expect(row.text()).toContain('Run now')
   })
 
+  it('lists a goal when the server answers with a bare array', async () => {
+    // agenthub returns the schedule rows as a bare array rather than wrapped in
+    // `{schedules}`; the screen must still render the list.
+    listSchedules.mockResolvedValue([{ id: 's1', goal: 'live goal', enabled: true }])
+    const { wrapper } = mountWith(SchedulesView)
+    await flushPromises()
+
+    const row = wrapper.find('.schedule-row')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('live goal')
+  })
+
   it('toggles a goal without a trigger and deletes the selected one', async () => {
     listSchedules.mockResolvedValue({ schedules: [{ id: 's1', goal: 'g1', enabled: false }] })
     const { wrapper } = mountWith(SchedulesView)

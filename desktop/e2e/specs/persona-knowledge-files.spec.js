@@ -155,6 +155,26 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
   it('deletes a file only after the inline confirmation', async () => {
     await step(wd, 'files-delete', async () => {
       if (!info.allowDestructive) return
+      if (!fixtures) {
+        // The upload journey above is fixture-only (its assertions read the
+        // stub), so a live server starts with no file to delete. Put one in the
+        // store through the same file input the operator uses.
+        await open('/files')
+        const file = path.join(info.artifactsDir, `e2e-delete-${process.pid}-${Date.now()}.txt`)
+        fs.mkdirSync(info.artifactsDir, { recursive: true })
+        fs.writeFileSync(file, 'agentbuddy e2e delete\n')
+        try {
+          const input = await waitForElement(wd, CSS, 'input.files-input[type="file"]', info.timeoutMs)
+          await wd.type(input, file)
+          await waitFor(
+            async () => (await wd.findAll(CSS, 'table.files-table tbody tr')).length > 0,
+            'the uploaded file row',
+            info.timeoutMs,
+          )
+        } finally {
+          try { fs.rmSync(file, { force: true }) } catch { /* best effort */ }
+        }
+      }
       await open('/files')
       await clickContaining(wd, t('files', 'filesDelete'), { tag: 'button' })
       await waitForElement(wd, CSS, 'tr.files-row-confirm')

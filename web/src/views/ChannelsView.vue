@@ -31,13 +31,20 @@ async function save() {
   saving.value = true
   formError.value = null
   try {
+    // agenthub accepts only the channel record's own fields (its decoder
+    // refuses unknown keys); the transport destination and participant list
+    // travel inside its free-form config map.
+    const config = {}
+    if (form.value.destination) config.destination = form.value.destination
+    if (form.value.participants) {
+      config.participants = form.value.participants.split(',').map((s) => s.trim())
+    }
     const payload = {
       name: form.value.name,
       kind: form.value.kind,
       threadId: form.value.threadId || undefined,
       signingKeyEnv: form.value.signingKeyEnv.trim() || DEFAULT_SIGNING_KEY_ENV,
-      destination: form.value.destination || undefined,
-      participants: form.value.participants ? form.value.participants.split(',').map((s) => s.trim()) : [],
+      config,
     }
     await createChannel(payload)
     await workbench.refreshChannels()

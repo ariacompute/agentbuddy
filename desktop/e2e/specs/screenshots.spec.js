@@ -18,7 +18,7 @@ import { signIn, signOut } from '../driver/session.mjs'
 import { NAV, t } from '../driver/selectors.mjs'
 import { saveScreenshot } from '../harness/report.mjs'
 
-const { info, cfg, wd } = e2eContext()
+const { info, cfg, wd, fixtures } = e2eContext()
 
 const LANGS = ['en', 'zh']
 // ROUTES order also defines the zero-padded file prefix (01_, 02_, …):
@@ -89,6 +89,42 @@ async function resolveRoute(wd, route) {
   return route
 }
 
+/** Live servers start empty and earlier journeys delete what they created
+ * (the batch thread delete clears every thread; the task clear-all removes
+ * finished runs). Put one real record of each kind behind the two detail
+ * screens so they render their body instead of the "not found" arm. */
+async function ensureLiveDetail() {
+  if (fixtures) return
+  const threads = await pageFetch(wd, '/api/threads')
+  if (firstId(threads, 'threads') === null) {
+    const created = await pageFetch(wd, '/api/threads', {
+      method: 'POST',
+      body: { title: 'E2E live thread', participants: [] },
+    })
+    if (!created.ok || !pickId(created.body)) {
+      throw new Error(`could not seed a live thread: ${created.status} ${JSON.stringify(created.body).slice(0, 200)}`)
+    }
+  }
+  const tasks = await pageFetch(wd, '/api/tasks')
+  if (firstId(tasks, 'tasks') === null) {
+    const sent = await pageFetch(wd, '/a2a', {
+      method: 'POST',
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'message/send',
+        params: {
+          message: { role: 'user', parts: [{ type: 'text', text: 'e2e live screenshot task' }] },
+          metadata: { resourceId: 'demo-agent' },
+        },
+      },
+    })
+    if (!sent.ok || sent.body?.error || !pickId(sent.body?.result)) {
+      throw new Error(`could not seed a live task: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`)
+    }
+  }
+}
+
 // The title the topbar must show, read from the same copy the sidebar uses. A
 // missing map entry throws in titleOf instead of skipping the assertion:
 // `abilities` and `files` once fell back to "Workbench" and the album shipped
@@ -127,6 +163,7 @@ describe.skipIf(info.skipped)('agentbuddy screenshots (en / zh)', () => {
     // globalSetup signs in and lands on the workbench; make that explicit.
     await navigateHash(wd, '/')
     await waitForElement(wd, CSS, '.shell', info.timeoutMs)
+    await ensureLiveDetail()
   })
 
   // One WebView is shared by every spec file and the language is persisted, so

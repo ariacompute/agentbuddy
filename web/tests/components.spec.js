@@ -712,11 +712,27 @@ describe('ChannelCard', () => {
   it('toggles the channel enabled flag through the API', async () => {
     updateChannel.mockResolvedValue({})
     const { wrapper } = mountWith(ChannelCard, {
-      props: { channel: { id: 'c1', name: 'Slack', kind: 'slack', enabled: false }, deliveries: [] },
+      props: {
+        channel: {
+          id: 'c1', name: 'Slack', kind: 'slack', enabled: false, ownerId: 'u1',
+          threadId: 't1', signingKeyEnv: 'SLACK_KEY', config: { destination: '+1' },
+        },
+        deliveries: [],
+      },
     })
     await wrapper.find('input[type="checkbox"]').trigger('change')
     await flushPromises()
-    expect(updateChannel).toHaveBeenCalledWith('c1', expect.objectContaining({ enabled: true }))
+    // Only the update request's own fields travel: `ownerId` is server-owned
+    // and agenthub's strict decoder rejects the request if it is echoed back.
+    expect(updateChannel).toHaveBeenCalledWith('c1', {
+      name: 'Slack',
+      kind: 'slack',
+      enabled: true,
+      threadId: 't1',
+      signingKeyEnv: 'SLACK_KEY',
+      config: { destination: '+1' },
+    })
+    expect(updateChannel.mock.calls.at(-1)[1]).not.toHaveProperty('ownerId')
   })
   it('expands the delivery list on button click', async () => {
     const { wrapper } = mountWith(ChannelCard, {

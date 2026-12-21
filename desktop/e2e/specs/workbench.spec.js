@@ -2,14 +2,40 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, click, clickContaining, clickCopy, navigateHash, pageText, rootState,
+  CSS, click, clickContaining, clickCopy, navigateHash, pageFetch, pageText, rootState,
   step, waitForElement, waitForText, waitFor, tryFind,
 } from '../driver/helpers.mjs'
 import { t } from '../driver/selectors.mjs'
 
 const { info, wd, proxy, reset, requests, fixtures } = e2eContext()
 
+/** A live server starts with an empty hub task store, so there is no activity
+ * row to open until a real task exists. Drive one A2A turn on the seeded demo
+ * agent when the store is empty; a no-op in stub mode and once a task exists. */
+async function ensureLiveTask() {
+  if (fixtures) return
+  const listed = await pageFetch(wd, '/api/tasks')
+  const tasks = Array.isArray(listed.body) ? listed.body : (listed.body?.tasks || [])
+  if (tasks.length > 0) return
+  const sent = await pageFetch(wd, '/a2a', {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'message/send',
+      params: {
+        message: { role: 'user', parts: [{ type: 'text', text: 'e2e live workbench task' }] },
+        metadata: { resourceId: 'demo-agent' },
+      },
+    },
+  })
+  if (!sent.ok || sent.body?.error) {
+    throw new Error(`could not seed a live task: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`)
+  }
+}
+
 async function open() {
+  await ensureLiveTask()
   await navigateHash(wd, '/', info.timeoutMs)
   await waitForElement(wd, CSS, '.agent-card, .empty', info.timeoutMs)
 }

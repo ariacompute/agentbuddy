@@ -26,10 +26,36 @@ async function openOrg() {
   await remount(wd, '/org', info.timeoutMs)
   await waitForElement(wd, CSS, '.org-grid, .empty', info.timeoutMs)
 }
+/** A live server starts with an empty hub task store, and the in-use graph is
+ * drawn from real task activity. Drive one real A2A turn on the seeded demo
+ * agent so the topology has a node to draw instead of the empty hint. */
+async function ensureLiveTask() {
+  if (fixtures) return
+  const listed = await pageFetch(wd, '/api/tasks')
+  const tasks = Array.isArray(listed.body) ? listed.body : (listed.body?.tasks || [])
+  if (tasks.length > 0) return
+  const sent = await pageFetch(wd, '/a2a', {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'message/send',
+      params: {
+        message: { role: 'user', parts: [{ type: 'text', text: 'e2e live topology task' }] },
+        metadata: { resourceId: 'demo-agent' },
+      },
+    },
+  })
+  if (!sent.ok || sent.body?.error) {
+    throw new Error(`could not seed a live task: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`)
+  }
+}
+
 async function openTopology() {
   // Remount so a tab or scope picked by an earlier case cannot leak in, then
   // wait for the drawing itself: the stage card paints while the first read is
   // still in flight, so counting right after `.topo-stage` counts nothing.
+  await ensureLiveTask()
   await remount(wd, '/org', info.timeoutMs)
   await waitForElement(wd, CSS, '.org-grid, .empty', info.timeoutMs)
   await clickCopy(wd, 'org', 'tabTopology')
@@ -431,6 +457,11 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
         // the request was really made.
         await waitFor(async () => (await wd.findAll(CSS, '.card-wrap')).length === 3, 'the third channel card', info.timeoutMs)
         expect((await requests()).some((r) => r.method === 'POST' && r.path === '/api/channels')).toBe(true)
+      } else {
+        // A live server proves the save the same way: the dialog closes only
+        // after the server accepted the record and the list re-read shows it.
+        await waitForGone(wd, CSS, '[role="dialog"]', info.timeoutMs)
+        await waitForText(wd, 'E2E Slack', info.timeoutMs)
       }
     })
   })
