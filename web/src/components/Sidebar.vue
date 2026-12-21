@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
@@ -29,8 +29,12 @@ const appVersion = ref('')
 // agenthub from agent-cloud. Empty when the server has none yet.
 const agentVersion = ref('')
 const dshVersion = ref('')
-// One read on mount, not a polling stream: the shell's 24h check updates the
-// state, and the next navigation into the workbench picks it up.
+// The upgrade check stays one read on mount. Runtime versions are read on
+// mount and then refreshed by a low-frequency poll, because agenthub updates
+// its cache in the background and the sidebar is a sibling of <router-view />
+// so navigation never remounts it.
+const RUNTIME_VERSION_POLL_MS = 5 * 60 * 1000
+let healthTimer = null
 const upgradeAvailable = ref(false)
 async function readUpgrade() {
   try {
@@ -45,9 +49,13 @@ async function readHealth() {
     dshVersion.value = health?.dshVersion || ''
   } catch (e) { /* health is optional; leave the version line as the shell stamp */ }
 }
-onMounted(async () => {
+onMounted(() => {
   appVersion.value = window.__AGENTBUDDY_VERSION__ || ''
-  await Promise.all([readUpgrade(), readHealth()])
+  void Promise.all([readUpgrade(), readHealth()])
+  healthTimer = setInterval(readHealth, RUNTIME_VERSION_POLL_MS)
+})
+onBeforeUnmount(() => {
+  clearInterval(healthTimer)
 })
 
 // Companion runtime versions, e.g. "agent 1.20.0 · dsh 0.2.2-rc.2". These are

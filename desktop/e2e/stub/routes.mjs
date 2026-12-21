@@ -367,8 +367,13 @@ const MAX_MODEL_API_KEY_LEN = 4096
 const PROVIDER_MODES = ['mock', 'openai_compatible']
 const MODEL_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
+// agenthub trims with Go strings.TrimSpace (unicode.IsSpace), which differs
+// from JS trim(): Go trims U+0085 and keeps U+FEFF, JS does the opposite.
+// Mirroring Go keeps validation and the stored key identical to the server.
+const MODEL_TEXT_TRIM_RE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g
+
 function modelText(value) {
-  return String(value ?? '').trim()
+  return String(value ?? '').replace(MODEL_TEXT_TRIM_RE, '')
 }
 
 // Instance default wins only when the entry itself omits/blank provider_mode;

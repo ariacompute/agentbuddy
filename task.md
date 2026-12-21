@@ -3306,3 +3306,27 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `cd desktop && bun run test:e2e`（去除代理环境变量） | **16 spec / 165 用例全绿**（191.90s）；`run.json` 记 `status: finished`、`platform: linux`；重拍的截图已 `git checkout -- screenshots` 还原 |
 
 > 首次完整桌面 E2E 在 `connect.spec.js` 不可达探测后的 afterEach 处遇到 WebDriver 偶发超时并导致会话失效；单独复跑 `connect.spec.js` 与完整复跑均通过。本轮仅改测试、stub 支撑与文档，无产品源码改动。
+
+## M78 — 完整度评估 v18「4. 本轮发现」修复（2026-12-21）
+
+### 1. 要求
+
+按 v18 评估修复 P3-3（侧边栏 `/healthz` 加低频轮询）、P3-4（Go `TrimSpace` 与 JS `trim()` 空白集差异）、P3-5（`AGENTS.md` 分支基线仍写单值）。P3-1 / P3-2 / P3-6 不在本轮范围。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P3-3 | `web/src/components/Sidebar.vue`：运行时版本在挂载时读取后，每 5 分钟（`RUNTIME_VERSION_POLL_MS`）轮询一次 `/healthz`，`onBeforeUnmount` 清理定时器；注释改为说明低频刷新而非「下次导航」语义。`web/tests/components.spec.js` 新增假定时器用例：挂载后 5 分钟内不重复请求、到点刷新版本串、卸载后不再请求。 |
+| P3-4 | `web/src/lib/model-config.js` 与 `desktop/e2e/stub/routes.mjs` 改用 Go `strings.TrimSpace` 的空白集（含 U+0085、不含 U+FEFF）；客户端发送前裁剪直填 `api_key`，本地 4096 字节上限与桩校验按裁剪后的键计算。`web/tests/model-config.spec.js`、`desktop/tests/e2e-stub-http.spec.js`、`desktop/e2e/specs/cross-repo-contract.spec.js` 补 U+FEFF / U+0085 载荷（含跨仓库契约接受前导 U+0085 的 4096 字节键，并清理创建行）。 |
+| P3-5 | `AGENTS.md` 的 web 分支基线改为区间 `3377–3378`，desktop 改为区间 `1526–1527`，并更新确定性数字（web 1287 用例 / 16342 语句 / 665 函数；desktop 532 用例 / 4056 语句 / 291 函数）。 |
+| 文档 | `requirements.md` F2.3 补低频刷新语义，验收第 52 条契约改为 25 条（`stub-contract` 18 + `cross-repo-contract` 7），第 53 条补 Go 空白集裁剪；`desktop/e2e/README.md` 更新 16 specs / 166 cases、契约 25 cases；`web/tests/components.spec.js` 与 `desktop/e2e/README.md` 同步计数。 |
+
+### 3. 校验（本机实跑，Node 22.24.0）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test:coverage`（并行 / 串行） | **47 spec / 1287 用例全绿**；四项 **100%**（16342 语句 / 3377–3378 分支 / 665 函数 / 16342 行） |
+| `cd desktop && bun run test:coverage`（并行 / 串行） | **27 spec / 532 用例全绿**；四项 **100%**（4056 语句 / 1526–1527 分支 / 291 函数 / 4056 行） |
+| `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | **25 passed / 141 skipped（166）**（`stub-contract` 18 + `cross-repo-contract` 7） |
+| `cd web && bun run build` | 通过（主 JS 741.54 kB，gzip 278.95 kB） |

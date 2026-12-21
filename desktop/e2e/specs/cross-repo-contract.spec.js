@@ -18,6 +18,7 @@ const base = info.serverUrl.replace(/\/$/, '')
 
 let cookie = ''
 let skillId = ''
+const extraIds = []
 
 async function call(path, { method = 'GET', body } = {}) {
   const headers = cookie ? { Cookie: cookie } : {}
@@ -88,6 +89,7 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       return
     }
     if (skillId) await call(`/api/resources/${skillId}`, { method: 'DELETE' }).catch(() => {})
+    for (const id of extraIds) await call(`/api/resources/${id}`, { method: 'DELETE' }).catch(() => {})
   })
 
   it('refuses a non-agent target as invalid_kind on GET and POST', async () => {
@@ -167,6 +169,11 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
       // (4098 bytes) exceed the cap even when JS .length is at most 4096.
       ['multibyte key over 4096 bytes', { ...openai, api_key: '中'.repeat(1366) }],
       ['12 KiB direct key', { ...openai, api_key: '中'.repeat(4096) }],
+      // Go strings.TrimSpace keeps U+FEFF, so the trailing BOM pushes the
+      // 4096-byte key over the cap; JS trim() would have stripped it.
+      ['4096-byte key with a trailing U+FEFF', { ...openai, api_key: `${'a'.repeat(4096)}\uFEFF` }],
+      // Go strings.TrimSpace strips U+0085 first, leaving 4097 bytes.
+      ['4097-byte key after a leading U+0085 is trimmed', { ...openai, api_key: `\u0085${'a'.repeat(4097)}` }],
     ]
     for (const [label, model] of bad) {
       const answer = await call('/api/resources', {
@@ -198,5 +205,30 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
     })
     expect(answer.status, 'POST a blank name').toBe(ERROR_CONTRACT.invalidEntry.status)
     expect(answer.body?.code, 'invalid_entry code').toBe(ERROR_CONTRACT.invalidEntry.code)
+  })
+
+  it('accepts a direct key whose leading U+0085 Go TrimSpace strips', async () => {
+    const id = `e2e-contract-u0085-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const answer = await call('/api/resources', {
+      method: 'POST',
+      body: {
+        id,
+        kind: 'model',
+        name: id,
+        kind_config: {
+          model: {
+            provider_mode: 'openai_compatible',
+            endpoint: 'https://model.test/v1',
+            model_id: 'gpt',
+            api_key: `\u0085${'a'.repeat(4096)}`,
+          },
+        },
+      },
+    })
+    // Refused by the pre-fix JS trim() stub; after the fix it matches Go and
+    // measures the key after U+0085 is trimmed. Stub fixtures reset in afterAll,
+    // a live row is deleted by the id tracked here.
+    expect([200, 201], `POST a U+0085-prefixed key: ${JSON.stringify(answer.body)}`).toContain(answer.status)
+    extraIds.push(answer.body?.id || id)
   })
 })

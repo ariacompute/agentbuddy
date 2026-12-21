@@ -78,7 +78,13 @@ describe('model config helpers', () => {
       api_key_env: 'OPENAI_API_KEY',
       api_key_configured: true,
       clear_api_key: true,
-    }, 'direct')).toEqual({ api_key: ' sk-new ', clear_api_key: true })
+    }, 'direct')).toEqual({ api_key: 'sk-new', clear_api_key: true })
+    // Go strings.TrimSpace trims U+0085 but keeps U+FEFF; JS trim() is the
+    // reverse. The wire key must carry exactly what the server stores.
+    expect(prepareModelConfig({ api_key: '\u0085 sk-new \u0085' }, 'direct'))
+      .toEqual({ api_key: 'sk-new' })
+    expect(prepareModelConfig({ api_key: '\uFEFFsk-new' }, 'direct'))
+      .toEqual({ api_key: '\uFEFFsk-new' })
     expect(prepareModelConfig({
       api_key: '   ',
       api_key_configured: true,
@@ -216,6 +222,14 @@ describe('model config helpers', () => {
     expect(invalidFieldPaths(form, { ...model, api_key: ` ${'中'.repeat(1365)} ` }, 'direct')).toEqual([])
     expect(invalidFieldPaths(form, { ...model, api_key: ` ${'中'.repeat(1366)} ` }, 'direct'))
       .toEqual(['model.api_key'])
+    // Go trims U+0085 before measuring, so the key fits; it does not trim
+    // U+FEFF, so the trailing BOM pushes 4096 bytes over the cap.
+    expect(invalidFieldPaths(form, { ...model, api_key: `\u0085${'a'.repeat(4096)}` }, 'direct'))
+      .toEqual([])
+    expect(invalidFieldPaths(form, { ...model, api_key: `${'a'.repeat(4096)}\uFEFF` }, 'direct'))
+      .toEqual(['model.api_key'])
+    expect(invalidFieldPaths(form, { ...model, api_key: `\u0085${'a'.repeat(4097)}` }, 'direct'))
+      .toEqual(['model.api_key'])
     // env mode owns api_key_env, not the direct key.
     expect(invalidFieldPaths(form, { ...model, api_key: 'a'.repeat(4097) }, 'env')).toEqual([])
     expect(invalidFieldPaths({ kind: 'agent' }, { api_key: 'a'.repeat(4097) }, 'direct')).toEqual([])
@@ -269,5 +283,11 @@ describe('model config helpers', () => {
     )).toEqual({
       model: { provider_mode: 'mock', endpoint: 'https://api.example/v1' },
     })
+    // Direct keys leave the form trimmed with Go's space set.
+    expect(buildModelKindConfig(
+      { provider_mode: 'openai_compatible', api_key: '\u0085 sk-live \u0085' },
+      { endpoint: 'https://api.example/v1' },
+      'direct',
+    ).model.api_key).toBe('sk-live')
   })
 })

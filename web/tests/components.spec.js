@@ -981,6 +981,31 @@ describe('Sidebar footer', () => {
     await flushPromises()
     expect(wrapper.find('.sidebar-version').exists()).toBe(false)
   })
+
+  it('refreshes runtime versions on a low-frequency poll and stops after unmount', async () => {
+    vi.useFakeTimers()
+    try {
+      checkHealth.mockClear()
+      checkHealth.mockResolvedValueOnce({ agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2' })
+      const { wrapper } = mountWith(Sidebar)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(wrapper.find('.sidebar-version').text()).toBe('agent 1.20.0 · dsh 0.2.2-rc.2')
+      expect(checkHealth).toHaveBeenCalledTimes(1)
+
+      checkHealth.mockResolvedValueOnce({ agentVersion: '1.21.0', dshVersion: '0.2.2-rc.2' })
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1)
+      expect(checkHealth).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(checkHealth).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.sidebar-version').text()).toBe('agent 1.21.0 · dsh 0.2.2-rc.2')
+
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+      expect(checkHealth).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('StateDot and PersonaAvatar fallbacks', () => {

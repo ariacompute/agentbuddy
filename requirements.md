@@ -51,7 +51,7 @@
 |---|---|
 | F2.1 | `GET /api/workspace` → agent 卡片（形象头像、显示名、头衔、健康态）+ 最近活动流 |
 | F2.2 | 待审批分组：`state == input-required` 的任务单独成组，提供「批准 / 拒绝 / 查看」 |
-| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit`；侧边栏左下角在桌面应用版本后同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（形如 `agent X · dsh Y`，来自 agenthub 运行时缓存，缺失的字段不渲染） |
+| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit`；侧边栏左下角在桌面应用版本后同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（形如 `agent X · dsh Y`，来自 agenthub 运行时缓存，挂载时读取并每 5 分钟低频刷新、卸载时停止，缺失的字段不渲染） |
 
 ### F3 协作会话 Threads
 
@@ -580,7 +580,7 @@ M72 补模型凭据 2 条），
    （endpoint 缺 scheme / 非 http(s)、未知 `provider_mode`、非法 `api_key_env`、`openai_compatible`
    缺 endpoint）回 400 `invalid_kind_config`；`desktop/e2e/contract/error-contract.mjs`
    是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
-   `make e2e-contract` 在 stub 上跑 24 条（`stub-contract` 18 + `cross-repo-contract` 6），CI 的
+   `make e2e-contract` 在 stub 上跑 25 条（`stub-contract` 18 + `cross-repo-contract` 7），CI 的
    `contract-live` job 检出 `ariacompute/agenthub@main`、起 PostgreSQL 并以
    `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
 53. 模型资源配置（F9.7）：`/org` 的注册卡片可新建与编辑 `kind=model`（`mock` / `openai_compatible`），
@@ -592,7 +592,8 @@ M72 补模型凭据 2 条），
    显式清除与本地化凭据错误（`credential_encryption_unavailable`），stub 契约与跨仓库契约覆盖
    密钥只写剥离、`api_key_configured` 派生、矛盾组合以及非法模型描述符（非 http(s) endpoint /
    未知 `provider_mode` / 非法 `api_key_env` / 缺 endpoint）的 `invalid_kind_config`；客户端本地校验
-   镜像这些硬规则，并在离开 `openai_compatible` 时清掉待提交的直填 `api_key`；
+   镜像这些硬规则，并在离开 `openai_compatible` 时清掉待提交的直填 `api_key`；发送前按 Go
+   `strings.TrimSpace` 语义（含 U+0085、不含 U+FEFF）裁剪直填密钥，stub 与控制台一致；
    `copy-fallback.spec.js`、
    `copy-keys.spec.js`、接线守卫、样式守卫与 v8 覆盖率四项 100% 保持全绿。
 

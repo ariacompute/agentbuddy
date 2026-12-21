@@ -716,6 +716,10 @@ describe('knowledge and resources', () => {
       { api_key: '中'.repeat(1366) },
       // 4096 glyphs are 12 KiB on the wire; JS .length alone would accept them.
       { api_key: '中'.repeat(4096) },
+      // Go strings.TrimSpace keeps U+FEFF, so it counts toward the 4096-byte cap.
+      { api_key: `${'a'.repeat(4096)}\uFEFF` },
+      // Go strings.TrimSpace strips U+0085 first, leaving 4097 bytes.
+      { api_key: `\u0085${'a'.repeat(4097)}` },
     ]
     for (const [index, patch] of bad.entries()) {
       const id = `bad-model-${index}`
@@ -727,6 +731,22 @@ describe('knowledge and resources', () => {
       expect(JSON.stringify(res.json), `case ${index}`).not.toContain('sk')
       expect(stub.state.fixtures.resources.some((r) => r.id === id)).toBe(false)
     }
+
+    // Go strings.TrimSpace strips U+0085, so a 4096-byte key padded with it is
+    // accepted and stored without the padding.
+    const neel = await call('POST', '/api/resources', {
+      body: {
+        id: 'neel-padded-key',
+        kind: 'model',
+        name: 'neel-padded',
+        kind_config: {
+          model: { ...openai, api_key: `\u0085${'a'.repeat(4096)}\u0085` },
+        },
+      },
+    })
+    expect(neel.status).toBe(200)
+    expect(neel.json.kind_config.model.api_key_configured).toBe(true)
+    expect(stub.state.modelKeys.get('neel-padded-key')).toBe('a'.repeat(4096))
 
     const created = await call('POST', '/api/resources', {
       body: {

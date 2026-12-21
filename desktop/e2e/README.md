@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 165 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 166 cases.
 
 ## Architecture
 
@@ -94,7 +94,7 @@ make e2e-tools  # skips if already installed; no repeated network
 make e2e-build
 
 # Server-contract only (no Rust toolchain / WebDriver needed):
-# stub-contract + cross-repo-contract, 24 cases.
+# stub-contract + cross-repo-contract, 25 cases.
 make e2e-contract
 
 # Real agenthub, error contract only (no desktop binary / WebDriver needed):
@@ -150,7 +150,7 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 165 cases)
+## Case matrix (16 specs / 166 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
@@ -362,8 +362,8 @@ If `tauri-driver` still fails to bind, its own stderr is echoed (and written to
 
 ## Acceptance
 
-1. `make e2e-contract` is green on any machine (24 contract cases run for real: 18 in
-   `stub-contract` + 6 in `cross-repo-contract`).
+1. `make e2e-contract` is green on any machine (25 contract cases run for real: 18 in
+   `stub-contract` + 7 in `cross-repo-contract`).
 2. The Linux CI `e2e` job passes all cases; `run.json`'s `status` is `finished` with
    `authoritative: true`. Because the job sets `E2E_REQUIRE_DESKTOP=1`, a preflight failure
    fails the job instead of skipping every desktop suite.

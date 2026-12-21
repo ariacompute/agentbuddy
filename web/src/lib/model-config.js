@@ -19,18 +19,20 @@ export const FIELD_INPUT_IDS = {
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-// agenthub trims the direct key before measuring it in UTF-8 bytes (Go len),
-// not JS code units. Mirrored here so an over-long key is rejected before the
-// request is sent.
+// agenthub trims with Go strings.TrimSpace (unicode.IsSpace), which differs
+// from JS trim(): Go trims U+0085 and keeps U+FEFF, JS does the opposite.
+// Mirror Go so the local ceiling and the sent key match what the server sees.
 export const MAX_MODEL_API_KEY_BYTES = 4096
 const utf8Bytes = (value) => new TextEncoder().encode(value).length
+const GO_SPACE = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'
+const GO_TRIM_RE = new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, 'g')
 
 export function fieldErrorId(path) {
   return `field-error-${String(path).replace(/[^a-z0-9]+/gi, '-')}`
 }
 
 function text(value) {
-  return String(value ?? '').trim()
+  return String(value ?? '').replace(GO_TRIM_RE, '')
 }
 
 function effectiveProviderMode(model) {
@@ -88,16 +90,19 @@ export function clearModelApiKey(model) {
 }
 
 // prepareModelConfig strips read-only derived flags and inactive-mode fields
-// before the descriptor is sent to the API.
+// before the descriptor is sent to the API. A direct key is trimmed with Go's
+// space set so the wire value is exactly what agenthub stores.
 export function prepareModelConfig(model, authMode) {
   const next = { ...(model ?? {}) }
   delete next.api_key_configured
   if (authMode === 'direct') {
     delete next.api_key_env
+    const key = text(next.api_key)
+    if (key) next.api_key = key
+    else delete next.api_key
   } else {
     delete next.api_key
   }
-  if (!text(next.api_key)) delete next.api_key
   if (!next.clear_api_key) delete next.clear_api_key
   return next
 }
