@@ -100,6 +100,17 @@ describe('health, discovery and A2A', () => {
     expect(health.json.version).toBe('e2e-stub-1.0')
     expect(health.json.agentVersion).toBe('e2e-agent-1.0')
     expect(health.json.dshVersion).toBe('e2e-dsh-2.0')
+    expect(health.json.updatedAt).toBe(ISO)
+    expect(health.json.stale).toBe(false)
+    expect(health.json.mixed).toBe(false)
+    expect(health.json.runtimeVersions).toEqual({
+      updatedAt: ISO, stale: false, mixed: false,
+      targets: {
+        'http://agent-cloud-a:8080': {
+          agentVersion: 'e2e-agent-1.0', dshVersion: 'e2e-dsh-2.0', updatedAt: ISO, stale: false,
+        },
+      },
+    })
     expect((await call('GET', '/.well-known/agent-card.json')).json.name).toBe('e2e-agent')
     const a2a = await call('POST', '/a2a', { body: { jsonrpc: '2.0' } })
     expect(a2a.json.result.id).toBe('task-1')
@@ -1151,6 +1162,24 @@ describe('control plane', () => {
   it('patches the upgrade state', async () => {
     const res = await call('POST', '/__e2e/upgrade', { body: { status: 'available', latestVersion: '9.9.9' } })
     expect(res.json.upgrade).toMatchObject({ status: 'available', latestVersion: '9.9.9' })
+  })
+
+  it('patches the healthz runtime-version freshness, top-level and nested', async () => {
+    const top = await call('POST', '/__e2e/healthz', { body: { stale: true } })
+    expect(top.json.ok).toBe(true)
+    const afterTop = await call('GET', '/healthz')
+    expect(afterTop.json.stale).toBe(true)
+    expect(afterTop.json.runtimeVersions.stale).toBe(false)
+
+    await call('POST', '/__e2e/healthz', {
+      body: { mixed: true, runtimeVersions: { stale: true, mixed: true, updatedAt: '2026-12-21T12:00:00Z' } },
+    })
+    const afterNested = await call('GET', '/healthz')
+    expect(afterNested.json).toMatchObject({
+      stale: true, mixed: true,
+      runtimeVersions: { updatedAt: '2026-12-21T12:00:00Z', stale: true, mixed: true },
+    })
+    expect(afterNested.json.runtimeVersions.targets['http://agent-cloud-a:8080']).toBeTruthy()
   })
 
   it('404s an unknown control path', async () => {

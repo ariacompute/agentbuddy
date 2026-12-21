@@ -817,6 +817,14 @@ export function control(state, ctx) {
     Object.assign(state.upgrade, body)
     return json({ ok: true, upgrade: state.upgrade })
   }
+  if (path === '/__e2e/healthz' && ctx.method === 'POST') {
+    const { runtimeVersions, ...rest } = body
+    Object.assign(state.fixtures.healthz, rest)
+    if (runtimeVersions) {
+      state.fixtures.healthz.runtimeVersions = { ...state.fixtures.healthz.runtimeVersions, ...runtimeVersions }
+    }
+    return json({ ok: true })
+  }
   return code('not_found', 404)
 }
 

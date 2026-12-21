@@ -52,6 +52,15 @@ export function makeFixtures() {
       status: 'ok', auth: 'session', database: 'up',
       version: 'e2e-stub-1.0', commit: 'abc1234',
       agentVersion: 'e2e-agent-1.0', dshVersion: 'e2e-dsh-2.0',
+      updatedAt: ISO, stale: false, mixed: false,
+      runtimeVersions: {
+        updatedAt: ISO, stale: false, mixed: false,
+        targets: {
+          'http://agent-cloud-a:8080': {
+            agentVersion: 'e2e-agent-1.0', dshVersion: 'e2e-dsh-2.0', updatedAt: ISO, stale: false,
+          },
+        },
+      },
     },
     agents: [
       // `avatar_ref` is what the thread row renders (P3-7): the nested persona,

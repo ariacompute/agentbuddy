@@ -991,6 +991,60 @@ describe('Sidebar footer', () => {
     await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text()).toBe('agent 1.20.0 · dsh 0.2.2-rc.2'))
   })
 
+  it('marks a stale runtime cache and keeps updatedAt in the title', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({
+      agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2',
+      runtimeVersions: { updatedAt: '2026-12-21T12:00:00Z', stale: true, mixed: false },
+    })
+    const { wrapper } = mountWith(Sidebar)
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text())
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (stale)'))
+    expect(wrapper.find('.sidebar-version').attributes('title'))
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (stale) · updated 2026-12-21T12:00:00Z')
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('marks a mixed fleet from the top-level mirrors and combines both marks', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({
+      agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2',
+      updatedAt: '2026-12-21T12:00:00Z', stale: false, mixed: true,
+    })
+    const mixed = mountWith(Sidebar)
+    await vi.waitFor(() => expect(mixed.wrapper.find('.sidebar-version').text())
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (mixed)'))
+    expect(mixed.wrapper.find('.sidebar-version').attributes('title'))
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (mixed) · updated 2026-12-21T12:00:00Z')
+
+    checkHealth.mockResolvedValueOnce({
+      agentVersion: '1.20.0', runtimeVersions: { stale: true, mixed: true },
+    })
+    const both = mountWith(Sidebar)
+    await vi.waitFor(() => expect(both.wrapper.find('.sidebar-version').text())
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 (mixed, stale)'))
+    expect(both.wrapper.find('.sidebar-version').attributes('title'))
+      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 (mixed, stale)')
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('shows no runtime marks when /healthz has no versions, even with freshness flags', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({ stale: true, mixed: true })
+    const { wrapper } = mountWith(Sidebar)
+    await flushPromises()
+    expect(wrapper.find('.sidebar-version').text()).toBe('v0.4.0@1a2b3c4')
+    expect(wrapper.find('.sidebar-version').attributes('title')).toBe('v0.4.0@1a2b3c4')
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('handles a null health answer without runtime versions', async () => {
+    checkHealth.mockResolvedValueOnce(null)
+    const { wrapper } = mountWith(Sidebar)
+    await flushPromises()
+    expect(wrapper.find('.sidebar-version').exists()).toBe(false)
+  })
+
   it('hides the version line when /healthz fails and the shell gave no version', async () => {
     checkHealth.mockRejectedValueOnce(new Error('offline'))
     const { wrapper } = mountWith(Sidebar)

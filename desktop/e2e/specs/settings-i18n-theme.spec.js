@@ -78,6 +78,34 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
     })
   })
 
+  it('marks runtime versions stale when /healthz reports a stale cache', async () => {
+    await step(wd, 'sidebar-runtime-stale', async () => {
+      if (!proxy.isStub) return
+      await openSettings()
+      await proxy.setHealthzState({
+        stale: true, mixed: true,
+        runtimeVersions: { stale: true, mixed: true },
+      })
+      // The sidebar reads /healthz on mount and every five minutes; a reload
+      // is what makes the patched fixture visible to the page now.
+      await wd.execute('window.location.reload()')
+      await waitFor(async () => {
+        const text = await pageText(wd)
+        return text.includes('agent e2e-agent-1.0') && text.includes('(mixed, stale)')
+      }, 'stale runtime version mark', info.timeoutMs)
+      // Restore the fixture and reload so the shared WebView is not left stale.
+      await proxy.setHealthzState({
+        stale: false, mixed: false,
+        runtimeVersions: { stale: false, mixed: false },
+      })
+      await wd.execute('window.location.reload()')
+      await waitFor(async () => {
+        const text = await pageText(wd)
+        return text.includes('agent e2e-agent-1.0') && !text.includes('(mixed, stale)')
+      }, 'stale runtime version mark to clear', info.timeoutMs)
+    })
+  })
+
   it('switches through all 13 languages with correct <html lang|dir> and translated navigation', async () => {
     await step(wd, 'language-sweep', async () => {
       await openSettings()

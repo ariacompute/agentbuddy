@@ -97,6 +97,11 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     expect(health.body).toMatchObject({
       status: 'ok', auth: 'session', version: expect.any(String),
       agentVersion: expect.any(String), dshVersion: expect.any(String),
+      updatedAt: expect.any(String), stale: expect.any(Boolean), mixed: expect.any(Boolean),
+      runtimeVersions: {
+        updatedAt: expect.any(String), stale: expect.any(Boolean), mixed: expect.any(Boolean),
+        targets: expect.any(Object),
+      },
     })
     const card = await get('/.well-known/agent.json')
     expect(card.status).toBe(200)

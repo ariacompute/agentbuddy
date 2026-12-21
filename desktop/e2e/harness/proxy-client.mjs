@@ -73,5 +73,6 @@ export function createProxyClient({ wd, proxyOrigin, stubUrl, backend, timeoutMs
     pushSse: (channel, event, data) => control('sse', { channel, event, data }),
     setSession: (clear = false) => control('session', { clear }),
     setUpgradeState: (patch) => control('upgrade', patch),
+    setHealthzState: (patch) => control('healthz', patch),
   }
 }

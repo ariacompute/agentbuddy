@@ -155,6 +155,7 @@ describe('control plane', () => {
       sse: { ok: true, seq: 4 },
       session: { ok: true, signedIn: true },
       upgrade: { ok: true },
+      healthz: { ok: true },
     }
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       const name = url.split('/').pop()
@@ -167,6 +168,7 @@ describe('control plane', () => {
     expect(await client.pushSse('router', 'router_event', { a: 1 })).toEqual({ ok: true, seq: 4 })
     await client.setSession(true)
     await client.setUpgradeState({ status: 'available' })
+    expect(await client.setHealthzState({ stale: true })).toEqual({ ok: true })
   })
 
   it('passes a real request list through and reads text or an empty control body', async () => {

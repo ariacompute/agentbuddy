@@ -26,9 +26,15 @@ const collapsed = ref(false)
 // footer version simply stays hidden. Same source/format as LoginView.
 const appVersion = ref('')
 // Runtime versions come from the server's /healthz cache, populated by
-// agenthub from agent-cloud. Empty when the server has none yet.
+// agenthub from agent-cloud. Empty when the server has none yet. The payload
+// also carries freshness and disagreement (`stale`, `mixed`, `updatedAt`, and
+// the same fields under `runtimeVersions`); a stale cache or a mixed fleet is
+// called out rather than passed off as one fresh answer.
 const agentVersion = ref('')
 const dshVersion = ref('')
+const runtimeStale = ref(false)
+const runtimeMixed = ref(false)
+const runtimeUpdatedAt = ref('')
 // The upgrade check stays one read on mount. Runtime versions are read on
 // mount and then refreshed by a low-frequency poll, because agenthub updates
 // its cache in the background and the sidebar is a sibling of <router-view />
@@ -47,6 +53,10 @@ async function readHealth() {
     const health = await checkHealth()
     agentVersion.value = health?.agentVersion || ''
     dshVersion.value = health?.dshVersion || ''
+    const runtime = health?.runtimeVersions || {}
+    runtimeStale.value = Boolean(runtime.stale ?? health?.stale)
+    runtimeMixed.value = Boolean(runtime.mixed ?? health?.mixed)
+    runtimeUpdatedAt.value = runtime.updatedAt || health?.updatedAt || ''
   } catch (e) { /* health is optional; leave the version line as the shell stamp */ }
 }
 onMounted(() => {
@@ -64,11 +74,23 @@ const componentVersions = computed(() => {
   const parts = []
   if (agentVersion.value) parts.push(`agent ${agentVersion.value}`)
   if (dshVersion.value) parts.push(`dsh ${dshVersion.value}`)
-  return parts.join(' · ')
+  if (!parts.length) return ''
+  const marks = []
+  if (runtimeMixed.value) marks.push('mixed')
+  if (runtimeStale.value) marks.push('stale')
+  const label = parts.join(' · ')
+  return marks.length ? `${label} (${marks.join(', ')})` : label
 })
 
 const versionLabel = computed(() =>
   [appVersion.value, componentVersions.value].filter(Boolean).join(' · '))
+
+// The visible line stays compact; the tooltip carries when the cached runtime
+// versions were last refreshed.
+const versionTitle = computed(() => {
+  const updated = runtimeUpdatedAt.value ? `updated ${runtimeUpdatedAt.value}` : ''
+  return [versionLabel.value, updated].filter(Boolean).join(' · ')
+})
 
 const links = computed(() => [
   { to: '/', label: t('navWorkspace'), icon: LayoutDashboard, badge: 0 },
@@ -119,7 +141,7 @@ const links = computed(() => [
         <span>{{ ts('upgradeBanner') }}</span>
       </router-link>
       <div>{{ auth.user?.displayName || auth.user?.email }}</div>
-      <div v-if="versionLabel" class="sidebar-version" :title="versionLabel">{{ versionLabel }}</div>
+      <div v-if="versionLabel" class="sidebar-version" :title="versionTitle">{{ versionLabel }}</div>
     </div>
   </aside>
 </template>
