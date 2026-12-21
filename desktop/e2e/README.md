@@ -97,7 +97,8 @@ make e2e-build
 # stub-contract + cross-repo-contract, 25 cases.
 make e2e-contract
 
-# Real agenthub, error contract only (no desktop binary / WebDriver needed):
+# Real agenthub, error contract only (no desktop binary / WebDriver needed).
+# The direct-key case expects the server to have AGENTHUB_ENCRYPTION_KEY set.
 E2E_SERVER_URL=http://127.0.0.1:3500 \
 E2E_LIVE_EMAIL=ops@example.test \
 E2E_LIVE_PASSWORD=... \
@@ -155,7 +156,7 @@ stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
 | `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, model credential write semantics, model descriptor validation, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId`, model `api_key` stripped on write with `api_key_configured` / preserve / clear | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, contradictory model credentials 400 `invalid_kind_config`, invalid model descriptors (non-http(s) endpoint, unknown `provider_mode`, bad `api_key_env`, missing endpoint) 400 `invalid_kind_config`, error field names, limits |
-| `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; contradictory model credentials and invalid model descriptors → 400 `invalid_kind_config`; all read `contract/error-contract.mjs` |
+| `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer; a direct model key with a leading U+0085 is accepted | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; contradictory model credentials and invalid model descriptors → 400 `invalid_kind_config`; all read `contract/error-contract.mjs` |
 | `connect` | F1 connect page, healthz probe, cert toggle, 13 languages / RTL, preferences | successful probe and saved address, 13-language table, `ar` sets `dir=rtl` | empty / invalid / unreachable address each with localized message |
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
 | `workbench` | F2/F15 agent cards, activity feed, pending approvals | approve / reject / view / new thread | empty state, 5xx banner |
@@ -229,8 +230,10 @@ Every machine code a stub handler can emit must also exist in `web/src/lib/error
 - live contract-only (`E2E_BACKEND=live E2E_CONTRACT_ONLY=1`): no stub, no WebView, no
   desktop binary. `cross-repo-contract.spec.js` logs in over HTTP with
   `E2E_LIVE_EMAIL` / `E2E_LIVE_PASSWORD`, creates one uniquely named skill, asserts the
-  `invalid_kind` / `not_found` refusals on both verbs, then deletes the row. This is what
-  CI's `contract-live` job runs against `ariacompute/agenthub@main`.
+  `invalid_kind` / `not_found` refusals on both verbs, checks model descriptor refusals
+  and direct-key acceptance (the server needs `AGENTHUB_ENCRYPTION_KEY`; CI sets a fixed
+  e2e key), then deletes the rows. This is what CI's `contract-live` job runs against
+  `ariacompute/agenthub@main`.
 
 ## Screenshot generation (live mode only)
 

@@ -3330,3 +3330,25 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `cd desktop && bun run test:coverage`（并行 / 串行） | **27 spec / 532 用例全绿**；四项 **100%**（4056 语句 / 1526–1527 分支 / 291 函数 / 4056 行） |
 | `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | **25 passed / 141 skipped（166）**（`stub-contract` 18 + `cross-repo-contract` 7） |
 | `cd web && bun run build` | 通过（主 JS 741.54 kB，gzip 278.95 kB） |
+
+## M79 — 修复流水线 live agenthub 契约的直填密钥用例（2026-12-21）
+
+### 1. 要求
+
+修复 CI `contract-live` 中 `cross-repo-contract` 的直填模型密钥用例返回
+`503 credential_encryption_unavailable`、期望 `200/201` 导致流水线失败的问题。
+
+### 2. 改动
+
+| 项 | 改动 |
+| --- | --- |
+| CI | `.github/workflows/ci.yml` 的 `contract-live` job 为启动的 agenthub 补 `AGENTHUB_ENCRYPTION_KEY`（固定 ≥32 字节 e2e 密钥），让直填密钥走到加密落库而不是 503。 |
+| 文档 | `desktop/e2e/README.md` 说明 live 契约中的直填密钥用例要求服务端配置 `AGENTHUB_ENCRYPTION_KEY`，并同步 `cross-repo-contract` 的覆盖说明；`requirements.md` 验收第 52 条同步。 |
+
+### 3. 校验（本机实跑）
+
+| 项 | 结果 |
+| --- | --- |
+| 复现（无 `AGENTHUB_ENCRYPTION_KEY` 的隔离 agenthub） | `cross-repo-contract` **1 failed / 6 passed**，失败为直填密钥返回 `503 credential_encryption_unavailable`，与流水线报错一致 |
+| 修复环境（同服务端设置 `AGENTHUB_ENCRYPTION_KEY=e2e-test-encryption-key-at-least-32-bytes`） | `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 下 `cross-repo-contract` **7 passed** |
+| `.github/workflows/ci.yml` | YAML 解析通过 |

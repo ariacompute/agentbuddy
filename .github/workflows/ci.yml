@@ -436,6 +436,8 @@ jobs:
       AGENTHUB_BOOTSTRAP_ADMIN_EMAIL: contract@example.test
       AGENTHUB_BOOTSTRAP_ADMIN_PASSWORD: agenthub-contract-pass
       AGENTHUB_BOOTSTRAP_ADMIN_NAME: Contract Admin
+      # The direct model API key case must reach sealing, not 503 unavailable.
+      AGENTHUB_ENCRYPTION_KEY: "e2e-test-encryption-key-at-least-32-bytes"
       E2E_BACKEND: live
       E2E_SERVER_URL: http://127.0.0.1:3500
       E2E_LIVE_EMAIL: contract@example.test
