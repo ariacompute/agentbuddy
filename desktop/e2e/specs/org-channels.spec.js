@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, cancelDialog, click, clickCopy, confirmDialog, clickContaining, navigateHash,
+  CSS, XPATH, cancelDialog, click, clickCopy, confirmDialog, clickContaining, navigateHash,
   pageFetch, pageText, remount, scrollToTop, step, waitForElement, waitForGone, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { ariaSelector, errorMessage, t } from '../driver/selectors.mjs'
@@ -232,6 +232,37 @@ describe.skipIf(info.skipped)('F6/F16 · organisation and channels', () => {
       const box = await waitForElement(wd, CSS, '.org-search', info.timeoutMs)
       await wd.type(box, '\uE003'.repeat(8))
       await waitForText(wd, range(1, 4, 4), info.timeoutMs)
+    })
+  })
+
+  it.skipIf(!fixtures)('reads a skill manual in place, reuses it, and reports a skill with none', async () => {
+    await step(wd, 'org-skill-manual', async () => {
+      await openOrg()
+      await waitForText(wd, 'Refund skill', info.timeoutMs)
+      // The catalogue lists skills without downloading their manuals until a
+      // reader asks for one.
+      expect((await requests()).some((r) => r.path.endsWith('/manual'))).toBe(false)
+      const manualButton = (name) => `//div[contains(@class,'card-hover')][.//strong[normalize-space()='${name}']]//div[contains(@class,'skill-manual')]//button`
+
+      await click(wd, XPATH, manualButton('Refund skill'), info.timeoutMs)
+      await waitForText(wd, 'Refund skill manual', info.timeoutMs)
+      await waitForText(wd, 'look up the order', info.timeoutMs)
+      await waitFor(async () => (await requests()).filter(
+        (r) => r.method === 'GET' && r.path === '/api/resources/resource-2/manual',
+      ).length === 1, 'refund manual read', info.timeoutMs)
+
+      // Collapsing and reopening is a local toggle: one manual is fetched once.
+      await click(wd, XPATH, manualButton('Refund skill'), info.timeoutMs)
+      await waitForGone(wd, CSS, '.skill-manual pre', info.timeoutMs)
+      await click(wd, XPATH, manualButton('Refund skill'), info.timeoutMs)
+      await waitForText(wd, 'look up the order', info.timeoutMs)
+      expect((await requests()).filter((r) => r.method === 'GET' && r.path === '/api/resources/resource-2/manual')).toHaveLength(1)
+
+      await click(wd, XPATH, manualButton('Legacy skill'), info.timeoutMs)
+      await waitForText(wd, t('skill', 'manualMissing'), info.timeoutMs)
+      await waitFor(async () => (await requests()).some(
+        (r) => r.method === 'GET' && r.path === '/api/resources/resource-3/manual',
+      ), 'missing manual read', info.timeoutMs)
     })
   })
 

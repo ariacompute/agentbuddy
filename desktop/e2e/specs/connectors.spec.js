@@ -120,6 +120,21 @@ describe.skipIf(info.skipped)('F7/F19 · connectors and approvals', () => {
     })
   })
 
+  it.skipIf(!fixtures)('rejects a parked action and removes it from the queue', async () => {
+    await step(wd, 'connector-reject', async () => {
+      await waitForText(wd, t('connector', 'approvalsTitle'))
+      await clickContaining(wd, t('connector', 'approvalReject'), { tag: 'button' })
+      if (info.backend === 'stub') {
+        await waitFor(async () => (await requests()).some(
+          (r) => r.method === 'POST' && r.path === '/api/connectors/approvals/approval-1/reject',
+        ), 'rejection request', info.timeoutMs)
+        await waitFor(async () => (await wd.findAll(CSS, '.trigger-list > .trigger-row')).length === 0,
+          'approval queue to empty', info.timeoutMs)
+        expect((await requests()).some((r) => r.path.endsWith('/approve'))).toBe(false)
+      }
+    })
+  })
+
   it('rejecting an already-closed approval keeps the row and shows the reason', async () => {
     await step(wd, 'connector-reject-conflict', async () => {
       if (!proxy.isStub) return

@@ -87,6 +87,29 @@ describe.skipIf(info.skipped)('F8/F10/F14/F19 · persona, knowledge and files', 
     })
   })
 
+  it('reports a failed knowledge read and reloads it from the retry action', async () => {
+    await step(wd, 'knowledge-error-retry', async () => {
+      if (!proxy.isStub) return
+      await proxy.scenario('/api/knowledge', 'server_error')
+      try {
+        await remount(wd, '/knowledge', info.timeoutMs)
+        await waitFor(async () => (await pageText(wd)).includes(errorMessage('internal_error')),
+          'knowledge error', info.timeoutMs)
+        await waitForElement(wd, CSS, '.banner.banner-error', info.timeoutMs)
+        expect((await wd.findAll(CSS, 'article.card')).length).toBe(0)
+        await proxy.scenario('/api/knowledge', 'ok')
+        await clickContaining(wd, t('hub', 'sbRetry'), { tag: 'button' })
+        await waitFor(async () => (await wd.findAll(CSS, 'article.card')).length === 2,
+          'knowledge cards after retry', info.timeoutMs)
+        expect((await requests()).filter(
+          (r) => r.method === 'GET' && r.path === '/api/knowledge',
+        ).length).toBeGreaterThanOrEqual(2)
+      } finally {
+        await proxy.scenario('/api/knowledge', 'ok')
+      }
+    })
+  })
+
   it('shows the feature-off panel when knowledge is unavailable', async () => {
     await step(wd, 'knowledge-feature-off', async () => {
       if (!proxy.isStub) return

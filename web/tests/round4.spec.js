@@ -149,6 +149,29 @@ describe('KnowledgeView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('boom')
   })
+
+  it('reloads the failed window when the retry action is pressed', async () => {
+    listKnowledge
+      .mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'internal_error' }))
+      .mockResolvedValueOnce({
+        chunks: [{ id: 'k1', agentId: 'agent-1', chunkText: 'recovered chunk', sourceRef: 'policy.md' }],
+        total: 1,
+      })
+    const { wrapper } = mountWith(KnowledgeView)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(errorMessage('internal_error'))
+    expect(wrapper.findAll('article.card')).toHaveLength(0)
+    const retry = wrapper.findAll('button').find((b) => b.text() === 'Try again')
+    expect(retry).toBeTruthy()
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(listKnowledge).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain(errorMessage('internal_error'))
+    expect(wrapper.text()).toContain('recovered chunk')
+    expect(wrapper.findAll('article.card')).toHaveLength(1)
+  })
 })
 
 describe('OrgView resource form', () => {
@@ -185,6 +208,29 @@ describe('OrgView resource form', () => {
 
     expect(wrapper.text()).toContain('name taken')
     expect(wrapper.find('input[type="text"]').element.value).toBe('dup')
+  })
+
+  it('keeps the catalogue when the skill-only read fails', async () => {
+    listResources.mockImplementation((kind) => kind === 'skill'
+      ? Promise.reject(new Error('skills unavailable'))
+      : Promise.resolve({ resources: [{ id: 'r1', kind: 'agent', name: 'planner' }] }))
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('planner')
+    expect(wrapper.text()).toContain('No skill manuals are registered.')
+  })
+
+  it('drops skill rows another server returned under the wrong kind', async () => {
+    listResources.mockImplementation((kind) => kind === 'skill'
+      ? Promise.resolve({ resources: [{ id: 'x1', kind: 'agent', name: 'not-a-skill' }] })
+      : Promise.resolve({ resources: [] }))
+    const { wrapper } = mountWith(OrgView)
+    await flushPromises()
+
+    expect(listResources).toHaveBeenLastCalledWith('skill', { limit: 0 })
+    expect(wrapper.text()).toContain('No skill manuals are registered.')
+    expect(wrapper.text()).not.toContain('not-a-skill')
   })
 })
 
@@ -767,6 +813,19 @@ describe('ThreadView mention picker and unsubscribe', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('none')
+    expect(wrapper.findAll('button').find((b) => b.text() === 'Stop delegating')).toBeUndefined()
+  })
+
+  it.each(['feature_unavailable', 'ticket_not_found'])('treats %s while unsubscribing as already done', async (code) => {
+    dropRouterSubscription.mockRejectedValue(Object.assign(new Error('none'), { code }))
+    const { wrapper } = mountWithThread()
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Stop delegating').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('button').find((b) => b.text() === 'Stop delegating')).toBeUndefined()
+    expect(wrapper.text()).not.toContain(errorMessage(code))
   })
 
   it('prints a real unsubscribe failure instead of pretending it worked', async () => {

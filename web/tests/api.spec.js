@@ -612,6 +612,15 @@ describe('api endpoint helpers', () => {
     expect(FakeEventSource.last.url).toBe('/api/router/events')
   })
 
+  it('subscribeRouterEvents ignores router frames and errors when no handler is supplied', () => {
+    const handle = subscribeRouterEvents(0)
+    const src = FakeEventSource.last
+    expect(() => emit(src, 'router_event', { seq: 1, kind: 'pass' })).not.toThrow()
+    expect(() => src.onerror(new Error('stream dropped'))).not.toThrow()
+    handle.close()
+    expect(src.closed).toBe(true)
+  })
+
   it('subscribeSandboxEvents replays from a seq and names the sandbox event', () => {
     const handlers = { event: vi.fn(), error: vi.fn() }
     const handle = subscribeSandboxEvents(12, handlers)
@@ -632,6 +641,15 @@ describe('api endpoint helpers', () => {
   it('subscribeSandboxEvents omits the query on a first connection', () => {
     subscribeSandboxEvents(0)
     expect(FakeEventSource.last.url).toBe('/api/sandboxes/events')
+  })
+
+  it('subscribeSandboxEvents ignores sandbox frames and errors when no handler is supplied', () => {
+    const handle = subscribeSandboxEvents(0)
+    const src = FakeEventSource.last
+    expect(() => emit(src, 'sandbox_event', { seq: 1, kind: 'lease.created' })).not.toThrow()
+    expect(() => src.onerror(new Error('stream dropped'))).not.toThrow()
+    handle.close()
+    expect(src.closed).toBe(true)
   })
 
   it('subscribeTaskEvents forwards the since param and task events', () => {

@@ -7,7 +7,7 @@ import {
   pageText, rootState, step, waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor,
   tryFind, type,
 } from '../driver/helpers.mjs'
-import { t } from '../driver/selectors.mjs'
+import { errorMessage, t } from '../driver/selectors.mjs'
 
 const { info, wd, proxy, reset, requests, fixtures } = e2eContext()
 
@@ -246,6 +246,51 @@ describe.skipIf(info.skipped)('F3 · threads', () => {
       }
       await click(wd, CSS, '.thread-back')
       await waitFor(async () => (await rootState(wd)).hash === '#/threads', 'threads list')
+    })
+  })
+
+  it.skipIf(!fixtures)('stops delegating from the conversation and removes the unsubscribe control', async () => {
+    await step(wd, 'thread-unsubscribe', async () => {
+      await openDetail()
+      await clickContaining(wd, t('ops', 'subscriptionDrop'), { tag: 'button' })
+      await waitFor(async () => (await requests()).some(
+        (r) => r.method === 'DELETE' && r.path === '/api/router/threads/thread-1/subscription',
+      ), 'unsubscribe request', info.timeoutMs)
+      await waitFor(async () => !(await pageText(wd)).includes(t('ops', 'subscriptionDrop')),
+        'the stop-delegating control to go', info.timeoutMs)
+    })
+  })
+
+  it.skipIf(!fixtures)('treats a missing subscription as already unsubscribed', async () => {
+    await step(wd, 'thread-unsubscribe-missing', async () => {
+      await proxy.scenario('DELETE /api/router/threads/thread-1/subscription', 'server_error', {
+        status: 404,
+        code: 'not_found',
+      })
+      try {
+        await openDetail()
+        await clickContaining(wd, t('ops', 'subscriptionDrop'), { tag: 'button' })
+        await waitFor(async () => !(await pageText(wd)).includes(t('ops', 'subscriptionDrop')),
+          'the stop-delegating control to go', info.timeoutMs)
+        expect(await pageText(wd)).not.toContain(errorMessage('not_found'))
+      } finally {
+        await proxy.scenario('DELETE /api/router/threads/thread-1/subscription', 'ok')
+      }
+    })
+  })
+
+  it.skipIf(!fixtures)('reports a refused unsubscribe and keeps the control', async () => {
+    await step(wd, 'thread-unsubscribe-error', async () => {
+      await proxy.scenario('DELETE /api/router/threads/thread-1/subscription', 'server_error')
+      try {
+        await openDetail()
+        await clickContaining(wd, t('ops', 'subscriptionDrop'), { tag: 'button' })
+        await waitFor(async () => (await pageText(wd)).includes(errorMessage('internal_error')),
+          'unsubscribe error', info.timeoutMs)
+        expect(await pageText(wd)).toContain(t('ops', 'subscriptionDrop'))
+      } finally {
+        await proxy.scenario('DELETE /api/router/threads/thread-1/subscription', 'ok')
+      }
     })
   })
 

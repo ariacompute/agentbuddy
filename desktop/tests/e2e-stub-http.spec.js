@@ -369,7 +369,28 @@ describe('schedules', () => {
     const run = await call('POST', `/api/schedules/${made.json.id}/run`)
     expect(run.json).toEqual({ kicked: true })
     expect(stub.state.fixtures.schedules.find((s) => s.id === made.json.id).lastStatus).toBe('running')
+    // Firing a goal puts one trigger on the stream and opens a running ticket
+    // linked back to that trigger, so the goal's run history is renderable.
+    const trigger = stub.state.fixtures.router.triggers[0]
+    const ticket = stub.state.fixtures.router.tickets[0]
+    expect(trigger).toMatchObject({ source: 'cron', sourceId: made.json.id, disposition: 'routed', body: 'Nightly', ticketId: ticket.id })
+    expect(ticket).toMatchObject({ originTriggerId: trigger.id, state: 'running', attempts: 1 })
+    const count = { triggers: stub.state.fixtures.router.triggers.length, tickets: stub.state.fixtures.router.tickets.length }
     expect((await call('POST', '/api/schedules/nope/run')).json).toEqual({ kicked: true })
+    expect(stub.state.fixtures.router.triggers).toHaveLength(count.triggers)
+    expect(stub.state.fixtures.router.tickets).toHaveLength(count.tickets)
+
+    // A goal-less schedule still opens a ticket, with an empty trigger body.
+    const blank = await call('POST', '/api/schedules', { body: {} })
+    expect((await call('POST', `/api/schedules/${blank.json.id}/run`)).json).toEqual({ kicked: true })
+    expect(stub.state.fixtures.router.triggers[0]).toMatchObject({ sourceId: blank.json.id, body: '' })
+
+    // The generated ticket takes the router's ordinary cancel / hand back
+    // endpoints, like any ticket the scheduler opened.
+    expect((await call('POST', `/api/router/tickets/${ticket.id}/handback`)).json).toEqual({ ok: true })
+    expect(ticket.state).toBe('waiting')
+    expect((await call('POST', `/api/router/tickets/${ticket.id}/cancel`)).json).toEqual({ ok: true })
+    expect(ticket.state).toBe('canceled')
 
     expect((await call('DELETE', `/api/schedules/${made.json.id}`)).status).toBe(204)
   })

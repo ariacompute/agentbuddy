@@ -288,8 +288,32 @@ add('DELETE', /^\/api\/schedules\/([^/]+)$/, (s, ctx, m) => {
 })
 add('POST', /^\/api\/schedules\/([^/]+)\/run$/, (s, ctx, m) => {
   const row = find(s.fixtures.schedules, m[1])
-  if (row) row.lastStatus = 'running'
-  pushEvent(s, 'router', 'router_event', { seq: s.sse.seq + 1, kind: 'trigger', id: m[1] })
+  let triggerId = m[1]
+  if (row) {
+    row.lastStatus = 'running'
+    triggerId = nextId(s, 'trigger')
+    const ticketId = nextId(s, 'ticket')
+    s.fixtures.router.triggers.unshift({
+      id: triggerId,
+      source: 'cron',
+      sourceId: row.id,
+      disposition: 'routed',
+      at: ISO,
+      body: row.goal || '',
+      ticketId,
+    })
+    s.fixtures.router.tickets.unshift({
+      id: ticketId,
+      originTriggerId: triggerId,
+      state: 'running',
+      createdAt: ISO,
+      updatedAt: LATER,
+      attempts: 1,
+      lastError: '',
+      taskId: '',
+    })
+  }
+  pushEvent(s, 'router', 'router_event', { seq: s.sse.seq + 1, kind: 'trigger', id: triggerId })
   return json({ kicked: true })
 })
 

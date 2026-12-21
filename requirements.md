@@ -580,7 +580,7 @@ M72 补模型凭据 2 条），
    （endpoint 缺 scheme / 非 http(s)、未知 `provider_mode`、非法 `api_key_env`、`openai_compatible`
    缺 endpoint）回 400 `invalid_kind_config`；`desktop/e2e/contract/error-contract.mjs`
    是唯一错误码表，stub 路由与 `stub-contract` / `cross-repo-contract` 两个 spec 共同引用；
-   `make e2e-contract` 在 stub 上跑 22 条（`stub-contract` 17 + `cross-repo-contract` 5），CI 的
+   `make e2e-contract` 在 stub 上跑 24 条（`stub-contract` 18 + `cross-repo-contract` 6），CI 的
    `contract-live` job 检出 `ariacompute/agenthub@main`、起 PostgreSQL 并以
    `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 跑同一组 live 断言，漂移即红。
 53. 模型资源配置（F9.7）：`/org` 的注册卡片可新建与编辑 `kind=model`（`mock` / `openai_compatible`），

@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, click, clickContaining, confirmDialog, pageText, remount, step,
-  waitForElement, waitForText, waitFor, tryFind, type,
+  CSS, click, clickContaining, confirmDialog, pageFetch, pageText, remount, step,
+  waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
 
@@ -171,16 +171,69 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
     })
   })
 
-  it.skipIf(!fixtures)('runs a goal now and cancels a ticket', async () => {
+  it.skipIf(!fixtures)('expands a trigger to read its body and routing verdict', async () => {
+    await step(wd, 'schedule-trigger-detail', async () => {
+      await openSchedules()
+      await click(wd, CSS, '.trigger-row-click .truncate')
+      await waitFor(async () => (await requests()).some(
+        (r) => r.method === 'GET' && r.path === '/api/router/triggers/trigger-1',
+      ), 'trigger detail request', info.timeoutMs)
+      await waitForText(wd, 'please refund order 42', info.timeoutMs)
+      await waitForElement(wd, CSS, '.pre-wrap', info.timeoutMs)
+      const text = await pageText(wd)
+      expect(text).toContain(t('hub', 'routerAccepted'))
+      expect(text).toContain('ticket-1')
+      // Collapsing the row drops the panel without asking the server again.
+      await click(wd, CSS, '.trigger-row-click .truncate')
+      await waitForGone(wd, CSS, '.pre-wrap', info.timeoutMs)
+      expect((await requests()).filter((r) => r.path === '/api/router/triggers/trigger-1')).toHaveLength(1)
+    })
+  })
+
+  it('runs a goal now and cancels a ticket', async () => {
     await step(wd, 'schedule-run-cancel', async () => {
       await openSchedules()
       await click(wd, CSS, '.schedule-row')
       await clickContaining(wd, t('hub', 'routerRunNow'), { tag: 'button' })
-      const cancel = await tryFind(wd, CSS, '.run-timeline button.btn-ghost.btn-sm')
-      if (cancel) await wd.click(cancel)
       if (info.backend === 'stub') {
-        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path.endsWith('/run')), 'run-now request')
+        await waitFor(async () => (await requests()).some(
+          (r) => r.method === 'POST' && r.path === '/api/schedules/schedule-1/run',
+        ), 'run-now request', info.timeoutMs)
+        // The stub opens a running ticket for the goal, so its run history is
+        // no longer empty and offers the live controls a person would see.
+        const timeline = await waitForElement(wd, CSS, '.run-timeline .timeline-node .timeline-body', info.timeoutMs)
+        await wd.click(timeline)
+        await waitFor(async () => (await requests()).some(
+          (r) => r.method === 'GET' && r.path.startsWith('/api/router/tickets/ticket-'),
+        ), 'ticket detail request', info.timeoutMs)
+        await clickContaining(wd, t('hub', 'routerCancel'), { tag: 'button' })
+        const cancel = await waitFor(async () => (await requests()).find(
+          (r) => r.method === 'POST' && r.path.startsWith('/api/router/tickets/ticket-') && r.path.endsWith('/cancel'),
+        ), 'ticket cancel request', info.timeoutMs)
+        expect(cancel.status).toBe(200)
+        await waitForGone(wd, CSS, '.run-timeline .timeline-node button', info.timeoutMs)
+      } else {
+        // A live goal may have no run history at all; driving Run now is still
+        // the contract this journey covers.
+        await waitFor(async () => (await pageText(wd)).includes(t('hub', 'routerRunNow')), 'run-now control', info.timeoutMs)
       }
+    })
+  })
+
+  it.skipIf(!fixtures)('hands a running ticket back, leaving it waiting for a person', async () => {
+    await step(wd, 'schedule-run-handback', async () => {
+      await openSchedules()
+      await click(wd, CSS, '.schedule-row')
+      await clickContaining(wd, t('hub', 'routerRunNow'), { tag: 'button' })
+      await waitForElement(wd, CSS, '.run-timeline .timeline-node', info.timeoutMs)
+      await clickContaining(wd, t('hub', 'routerHandback'), { tag: 'button' })
+      const handback = await waitFor(async () => (await requests()).find(
+        (r) => r.method === 'POST' && r.path.startsWith('/api/router/tickets/ticket-') && r.path.endsWith('/handback'),
+      ), 'ticket handback request', info.timeoutMs)
+      expect(handback.status).toBe(200)
+      await waitForSelectorText(wd, CSS, '.run-timeline .chip', t('hub', 'routerWaiting'), info.timeoutMs)
+      await waitFor(async () => !(await pageText(wd)).includes(t('hub', 'routerHandback')),
+        'handback control to go', info.timeoutMs)
     })
   })
 
@@ -193,14 +246,22 @@ describe.skipIf(info.skipped)('F11/F13/F17/F18 · computers and schedules', () =
       const changed = await wd.execute(`
         const el = document.querySelector('.field select');
         if (!el) return false;
-        el.value = el.options.length > 1 ? el.options[1].value : el.value;
+        el.value = 'candidate';
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
       `)
       expect(changed).toBe(true)
-      await clickContaining(wd, t('ops', 'policySave'), { tag: 'button' }).catch(() => {})
       if (info.backend === 'stub') {
-        await waitFor(async () => (await requests()).some((r) => r.method === 'PUT' && r.path.startsWith('/api/router/policies/')), 'policy save').catch(() => {})
+        const saved = await waitFor(async () => (await requests()).find(
+          (r) => r.method === 'PUT' && r.path === '/api/router/policies/slack',
+        ), 'policy save', info.timeoutMs)
+        expect(saved.status).toBe(200)
+        // The select is bound straight to the server record, so re-reading the
+        // policy list proves the chosen mode reached the server.
+        await waitFor(async () => {
+          const policies = await pageFetch(wd, '/api/router/policies')
+          return policies.body?.policies?.find((p) => p.source === 'slack')?.mode === 'candidate'
+        }, 'saved policy mode', info.timeoutMs)
       }
     })
   })

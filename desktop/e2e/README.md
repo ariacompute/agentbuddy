@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 153 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 165 cases.
 
 ## Architecture
 
@@ -94,7 +94,7 @@ make e2e-tools  # skips if already installed; no repeated network
 make e2e-build
 
 # Server-contract only (no Rust toolchain / WebDriver needed):
-# stub-contract + cross-repo-contract, 22 cases.
+# stub-contract + cross-repo-contract, 24 cases.
 make e2e-contract
 
 # Real agenthub, error contract only (no desktop binary / WebDriver needed):
@@ -150,7 +150,7 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 153 cases)
+## Case matrix (16 specs / 165 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
@@ -159,14 +159,14 @@ stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 | `connect` | F1 connect page, healthz probe, cert toggle, 13 languages / RTL, preferences | successful probe and saved address, 13-language table, `ar` sets `dir=rtl` | empty / invalid / unreachable address each with localized message |
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
 | `workbench` | F2/F15 agent cards, activity feed, pending approvals | approve / reject / view / new thread | empty state, 5xx banner |
-| `threads` | F3 list, create, @mention, SSE delta, batch delete, clear messages, back link | create / send / select-all delete / clear / back | cancel second confirm sends no request, list 5xx, `thread_not_found` |
+| `threads` | F3 list, create, @mention, SSE delta, batch delete, clear messages, back link, stop delegating | create / send / select-all delete / clear / back / stop delegating control disappears | cancel second confirm sends no request, list 5xx, `thread_not_found`, unsubscribe `not_found` treated as done, unsubscribe 5xx keeps the control |
 | `tasks` | F4 status filter, trace / spans (server `label` + per-span outcome) / artifacts, clear all, resume / cancel | filter, `{deleted,kept}` banner, cancel, resume | old server 405 → `feature_unavailable`, task not found |
-| `org-channels` | F6/F16 resource create, model resource create/edit with direct API key (preserve on blank, explicit clear), the catalogue's server-side search and paging window, channel CRUD toggle, delivery receipt retry, the Org screen's topology tab (2D structure, node detail, scope switch, 3D round trip, the 44px hit disc re-measured after a narrowed 3D round trip) | create resource / model resource with validation, key preserve and clear / channel / toggle / retry, `q=` search with its `1–n of n` range, in-use vs catalogue scope, unmount on tab change | resource 5xx, `credential_encryption_unavailable` 503, `delivery_not_retryable` 409 |
+| `org-channels` | F6/F16 resource create, model resource create/edit with direct API key (preserve on blank, explicit clear), the catalogue's server-side search and paging window, skill manual read-in-place (cache on reopen, missing manual), channel CRUD toggle, delivery receipt retry, the Org screen's topology tab (2D structure, node detail, scope switch, 3D round trip, the 44px hit disc re-measured after a narrowed 3D round trip) | create resource / model resource with validation, key preserve and clear / skill manual open-cache-missing / channel / toggle / retry, `q=` search with its `1–n of n` range, in-use vs catalogue scope, unmount on tab change | resource 5xx, `credential_encryption_unavailable` 503, `delivery_not_retryable` 409 |
 | `abilities` | F20 agent bindings (MCP / Skill), resolved package, delivery, and the SKILL.md a bound record points at | list, select, whole-record PUT save, clear all, deliver → task link, view manual once on demand | `feature_unavailable` delivery, unresolvable binding kept and removable, manual 404 / 400 `invalid_kind` |
-| `connectors` | F7/F19 policy confirm, action catalog, execute, approval queue | native confirm, one-at-a-time fetch, execute park, approve | catalog read failure, approval 409, queue 5xx with retry entry |
-| `computers-schedules` | F11/F13/F17/F18 sandbox water level, dry run, terminate, schedule four blocks, kick / policy | refresh / create / dry-run / terminate / create target / run now | `sbOffTitle` / `routerOff` feature-off state, 5xx |
-| `persona-knowledge-files` | F8/F10/F14/F19 persona, knowledge read-only, shared files, voice fallback | edit save, filter, upload download delete | save failure, `files_disabled`, 16 MiB audio / file limit |
-| `settings-i18n-theme` | settings page, 13 languages + en fallback, light/dark tokens, RTL, notification settings, accessibility, update status, server and sidebar runtime versions | `<html lang\|dir>`, paired tokens all gray, touch targets ≥44px, focus ring, reduced-motion rules | upgrade endpoint unavailable degrades |
+| `connectors` | F7/F19 policy confirm, action catalog, execute, approval queue | native confirm, one-at-a-time fetch, execute park, approve, reject parked action | catalog read failure, approval 409 keeps row, queue 5xx with retry entry |
+| `computers-schedules` | F11/F13/F17/F18 sandbox water level, dry run, terminate, schedule four blocks, trigger detail, run history / ticket cancel / hand back, kick / policy | refresh / create / dry-run / terminate / create target / trigger expand-collapse / run now → ticket → cancel / hand back / policy save read-back | `sbOffTitle` / `routerOff` feature-off state, 5xx |
+| `persona-knowledge-files` | F8/F10/F14/F19 persona, knowledge read-only + error retry, shared files, voice fallback | edit save, filter, error banner retry reload, upload download delete | save failure, `internal_error` reload, `files_disabled`, 16 MiB audio / file limit |
+| `settings-i18n-theme` | settings page, 13 languages + en fallback, light/dark tokens, RTL, notification settings, execution-node risk confirm decline, accessibility, update status, server and sidebar runtime versions | `<html lang\|dir>`, paired tokens all gray, touch targets ≥44px, focus ring, reduced-motion rules, decline saves nothing | upgrade endpoint unavailable degrades |
 | `shell-http` | proxy admission, four-prefix upstream, SPA fallback, security headers, `/__shell/*` | bootstrap Cookie, config read/write, badge clamp 999, notify / executor / upgrade endpoints | no token 401, foreign Origin 403, `invalid_count` / `invalid_json` / `disabled` |
 | `native-behaviors` | isolated dir, single-instance recall, background residency, tray badge, deep link, update status | second launch exit code 0 and no new proxy, handshake `ok` | wrong token returns `no`, malicious `link` does not navigate |
 
@@ -362,8 +362,8 @@ If `tauri-driver` still fails to bind, its own stderr is echoed (and written to
 
 ## Acceptance
 
-1. `make e2e-contract` is green on any machine (22 contract cases run for real: 17 in
-   `stub-contract` + 5 in `cross-repo-contract`).
+1. `make e2e-contract` is green on any machine (24 contract cases run for real: 18 in
+   `stub-contract` + 6 in `cross-repo-contract`).
 2. The Linux CI `e2e` job passes all cases; `run.json`'s `status` is `finished` with
    `authoritative: true`. Because the job sets `E2E_REQUIRE_DESKTOP=1`, a preflight failure
    fails the job instead of skipping every desktop suite.

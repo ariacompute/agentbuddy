@@ -3278,3 +3278,31 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `make e2e`（去除代理环境变量） | 16 spec / 156 用例全绿（188.21s）；完整桌面旅程通过；重拍的 32 张截图已 `git checkout -- screenshots` 还原 |
 
 > 本机默认 Node 为 20.19.5；以上提交测试与覆盖率均显式用 Node 22.24.0 运行，避开 jsdom 30 / undici 的 `createZstdDecompress` 环境错误。本轮仅改前端、测试与文档，无 Rust 源码改动。
+
+## M77 — 补齐单元测试与桌面 E2E 覆盖（2026-12-21）
+
+### 1. 要求
+
+不改产品代码，仅针对现有 F1–F20 行为扩充单元测试与桌面 E2E 覆盖（含契约探测与错误路径），补齐调度运行历史在确定性 stub 中的支撑行为。
+
+### 2. 改动
+
+| 项 | 改动 |
+| --- | --- |
+| web 单测 | `web/tests/api.spec.js` 补 `subscribeRouterEvents` / `subscribeSandboxEvents` 无业务 handler 时的帧与错误不抛出分支；`web/tests/round4.spec.js` 补 KnowledgeView 错误横幅重试重新加载、ThreadView 退订 `feature_unavailable` / `ticket_not_found` 视为已完成且控件消失、OrgView skill 读取失败不影响其它列与错误 kind 行过滤用例。 |
+| stub 与单测 | `desktop/e2e/stub/routes.mjs` 的 `POST /api/schedules/{id}/run` 对存在的目标创建关联 `sourceId` 的触发器与 `running` ticket（空 goal 回落空 body，未知 id 不建行），使运行历史 / 取消 / 交还可在 stub E2E 中到达；`desktop/tests/e2e-stub-http.spec.js` 断言关联字段、空 goal、未知 id 容忍及生成 ticket 的交还 / 取消。 |
+| 桌面 E2E | `threads.spec.js` 补停止委派成功、404 `not_found` 当作已完成、500 保留控件；`connectors.spec.js` 补拒绝停放动作并清空队列且不误调 approve；`computers-schedules.spec.js` 补触发器详情展开/折叠与请求计数、立即运行 → 运行历史 → ticket 详情 → 取消、交还置为等待、策略 PUT 后回读；`org-channels.spec.js` 补技能手册原地打开、缓存复用、缺失手册提示；`persona-knowledge-files.spec.js` 补知识读取错误横幅重试；`settings-i18n-theme.spec.js` 补拒绝执行节点风险确认不发保存请求。 |
+| 文档 | `desktop/e2e/README.md` 更新 16 specs / **165** cases、契约 **24** cases 与各 spec 覆盖说明；`AGENTS.md` 同步 web（47 spec / **1286** 用例、16329 语句 / 3375 分支 / 665 函数）与 desktop（27 spec / **532** 用例、4052 语句 / 1527 分支 / 291 函数）基线；`requirements.md` 验收第 52 条同步契约 24 条（`stub-contract` 18 + `cross-repo-contract` 6）。 |
+
+### 3. 校验（本机实跑，Node 22.24.0）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **47 spec / 1286 用例全绿** |
+| `cd web && bun run test:coverage` | exit 0；四项 **100%**（16329 语句 / 3375 分支 / 665 函数 / 16329 行） |
+| `cd desktop && bun run test` | **27 spec / 532 用例全绿** |
+| `cd desktop && bun run test:coverage` | exit 0；`e2e/**` 与 `scripts/**` 四项 **100%**（4052 语句 / 1527 分支 / 291 函数 / 4052 行） |
+| `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | 2 spec 通过 / 14 跳过；**24 用例通过**（`stub-contract` 18 + `cross-repo-contract` 6）、141 跳过（165 用例） |
+| `cd desktop && bun run test:e2e`（去除代理环境变量） | **16 spec / 165 用例全绿**（191.90s）；`run.json` 记 `status: finished`、`platform: linux`；重拍的截图已 `git checkout -- screenshots` 还原 |
+
+> 首次完整桌面 E2E 在 `connect.spec.js` 不可达探测后的 afterEach 处遇到 WebDriver 偶发超时并导致会话失效；单独复跑 `connect.spec.js` 与完整复跑均通过。本轮仅改测试、stub 支撑与文档，无产品源码改动。

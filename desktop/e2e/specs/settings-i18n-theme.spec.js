@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LANGUAGES, isRTL } from '../harness/config.mjs'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, XPATH, pageText, remount, rootState, selectLanguage, setHash, step,
+  CSS, XPATH, clickWithAlert, pageText, remount, rootState, selectLanguage, setHash, step,
   toggleTheme, waitForElement, waitFor, waitForText, tryFind, type,
 } from '../driver/helpers.mjs'
 import { signIn } from '../driver/session.mjs'
@@ -221,6 +221,28 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
         return false;
       `)
       expect(found).toBe(true)
+    })
+  })
+
+  it('declining the execution-node risk confirmation leaves it off and saves nothing', async () => {
+    await step(wd, 'executor-risk-decline', async () => {
+      await openSettings()
+      const before = await proxy.config()
+      expect(before.body.executorEnabled).toBe(false)
+      const label = t('hub', 'sbExecutorEnable', 'en')
+      const switchXPath = `//label[contains(@class,'switch')][.//span[contains(normalize-space(.), "${label}")]]//input`
+      await clickWithAlert(wd, XPATH, switchXPath, { accept: false, timeoutMs: info.timeoutMs })
+      await waitFor(async () => wd.execute(`
+        const label = arguments[0];
+        const row = Array.from(document.querySelectorAll('label.switch'))
+          .find((item) => item.textContent.includes(label));
+        const input = row ? row.querySelector('input[type="checkbox"]') : null;
+        return input ? input.checked === false : false;
+      `, [label]), 'executor switch to stay off', info.timeoutMs)
+      const after = await proxy.config()
+      expect(after.body.executorEnabled).toBe(false)
+      const status = await proxy.executor()
+      expect(status.body.status?.running).not.toBe(true)
     })
   })
 
