@@ -313,6 +313,28 @@ describe('TopologyPanel', () => {
     wrapper.unmount()
   })
 
+  it('uses the display name in the detail card', async () => {
+    listResources.mockResolvedValueOnce({
+      resources: RESOURCES.map((resource) =>
+        resource.id === 'agent-1'
+          ? { ...resource, display_name: 'Planner display name' }
+          : resource,
+      ),
+      counts: {},
+      health: {},
+      total: RESOURCES.length,
+    })
+    const { wrapper } = await mountPanel()
+    const row = wrapper.findAll('.topo-row').find((entry) => entry.text().includes('Planner display name'))
+    expect(row).toBeTruthy()
+    expect(row.find('.topo-list-name').text()).toBe('Planner display name')
+    await row.trigger('click')
+    const chip = wrapper.find('.topo-detail .chip strong')
+    expect(chip.text()).toBe('Planner display name')
+    expect(chip.text()).not.toContain('planner')
+    wrapper.unmount()
+  })
+
   it('switches scope and window without losing the selection', async () => {
     const { wrapper } = await mountPanel()
     const node = wrapper.findAll('.topo-node')[0]
