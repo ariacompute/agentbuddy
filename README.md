@@ -84,8 +84,15 @@ interconnection platform.
   version skipped in Settings.
 - The sidebar footer shows the desktop app version and, when the connecting
   agenthub reports them from its runtime cache via `/healthz`, the agent and
-  dsh versions on the same line (`agent X · dsh Y`). A missing version is left
-  out instead of showing a placeholder.
+  dsh versions on the same line. Labels and freshness marks (`stale` / `mixed`)
+  follow the current language; a stale cache or a mixed fleet is called out
+  rather than shown as one fresh answer. The tooltip carries when those versions
+  were last refreshed, formatted in the current language. A missing version is
+  left out instead of showing a placeholder.
+- Channel writes send only the fields agenthub decodes (`kind`, `name`,
+  `enabled`, `config`, `signingKeyEnv`, `threadId`). A newly created channel
+  starts enabled. Schedule lists accept both the live server's bare array and
+  the wrapped envelope.
 
 <div align="right">
 

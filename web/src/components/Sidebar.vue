@@ -5,6 +5,7 @@ import { useAuthStore } from '../lib/auth-store.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useCopy } from '../lib/use-copy.js'
 import { getUpgrade, checkHealth } from '../lib/api.js'
+import { formatTime } from '../lib/format.js'
 import {
   LayoutDashboard, MessagesSquare, ListChecks, Network, Radio, Plug,
   Settings as Cog, Monitor, CalendarClock, BookOpen, UserRound, FolderOpen,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-vue-next'
 import BrandMark from './BrandMark.vue'
 
-const { t } = useCopy('shell')
+const { t, lang } = useCopy('shell')
 const { t: th } = useCopy('hub')
 const { t: to } = useCopy('ops')
 const { t: ts } = useCopy('settings')
@@ -68,16 +69,17 @@ onBeforeUnmount(() => {
   clearInterval(healthTimer)
 })
 
-// Companion runtime versions, e.g. "agent 1.20.0 · dsh 0.2.2-rc.2". These are
-// server data, never translated, and a missing value is left out.
+// Companion runtime versions. The version strings themselves are server data;
+// the surrounding labels and freshness marks go through the 13-language copy
+// table, and a missing value is left out.
 const componentVersions = computed(() => {
   const parts = []
-  if (agentVersion.value) parts.push(`agent ${agentVersion.value}`)
-  if (dshVersion.value) parts.push(`dsh ${dshVersion.value}`)
+  if (agentVersion.value) parts.push(`${t('runtimeAgent')} ${agentVersion.value}`)
+  if (dshVersion.value) parts.push(`${t('runtimeDsh')} ${dshVersion.value}`)
   if (!parts.length) return ''
   const marks = []
-  if (runtimeMixed.value) marks.push('mixed')
-  if (runtimeStale.value) marks.push('stale')
+  if (runtimeMixed.value) marks.push(t('runtimeMixed'))
+  if (runtimeStale.value) marks.push(t('runtimeStale'))
   const label = parts.join(' · ')
   return marks.length ? `${label} (${marks.join(', ')})` : label
 })
@@ -86,9 +88,11 @@ const versionLabel = computed(() =>
   [appVersion.value, componentVersions.value].filter(Boolean).join(' · '))
 
 // The visible line stays compact; the tooltip carries when the cached runtime
-// versions were last refreshed.
+// versions were last refreshed, formatted in the current language.
 const versionTitle = computed(() => {
-  const updated = runtimeUpdatedAt.value ? `updated ${runtimeUpdatedAt.value}` : ''
+  const updated = runtimeUpdatedAt.value
+    ? `${t('runtimeUpdated')} ${formatTime(runtimeUpdatedAt.value, lang.value)}`
+    : ''
   return [versionLabel.value, updated].filter(Boolean).join(' · ')
 })
 

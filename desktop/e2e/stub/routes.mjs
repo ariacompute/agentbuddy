@@ -57,6 +57,44 @@ function jsonBody(ctx) {
   try { return JSON.parse(ctx.body.toString('utf8') || '{}') } catch { return {} }
 }
 
+// agenthub decodes channel writes into `channelRequest` with
+// `DisallowUnknownFields()`: anything outside these six keys is 400
+// `bad_request`. Spreading a listed record (`ownerId`, `id`) or putting
+// `destination` / `participants` at the top level used to succeed here and
+// fail against the real server.
+const CHANNEL_FIELDS = new Set(['kind', 'name', 'enabled', 'config', 'signingKeyEnv', 'threadId'])
+
+function decodeChannelRequest(ctx) {
+  let body
+  try {
+    const raw = ctx.body == null ? '' : ctx.body.toString('utf8')
+    body = JSON.parse(raw || '{}')
+  } catch {
+    return { error: code('bad_request', 400) }
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: code('bad_request', 400) }
+  for (const key of Object.keys(body)) {
+    if (!CHANNEL_FIELDS.has(key)) return { error: code('bad_request', 400) }
+  }
+  if ('kind' in body && typeof body.kind !== 'string') return { error: code('bad_request', 400) }
+  if ('name' in body && typeof body.name !== 'string') return { error: code('bad_request', 400) }
+  if ('enabled' in body && typeof body.enabled !== 'boolean') return { error: code('bad_request', 400) }
+  if ('signingKeyEnv' in body && typeof body.signingKeyEnv !== 'string') return { error: code('bad_request', 400) }
+  if ('threadId' in body && typeof body.threadId !== 'string') return { error: code('bad_request', 400) }
+  if ('config' in body && body.config !== null
+    && (typeof body.config !== 'object' || Array.isArray(body.config))) {
+    return { error: code('bad_request', 400) }
+  }
+  return { body }
+}
+
+function channelConfig(value) {
+  // Arrays and primitives never get here: decodeChannelRequest already refused
+  // them. A missing or null map becomes the empty object agenthub stores.
+  if (value) return value
+  return {}
+}
+
 function find(list, id) {
   return list.find((item) => item.id === id || item.ID === id)
 }
@@ -270,7 +308,7 @@ add('GET', /^\/api\/sandbox-nodes$/, (s) => json(s.fixtures.sandboxNodes))
 
 // ---- Schedules -----------------------------------------------------------
 
-add('GET', /^\/api\/schedules$/, (s) => json({ schedules: s.fixtures.schedules }))
+add('GET', /^\/api\/schedules$/, (s) => json(s.fixtures.schedules))
 add('POST', /^\/api\/schedules$/, (s, ctx) => {
   const { goal, cronExpr = '0 * * * *', enabled = true } = jsonBody(ctx)
   const row = { id: nextId(s, 'schedule'), goal, trigger: 'cron', cronExpr, enabled, nextRun: LATER, lastStatus: '' }
@@ -678,13 +716,20 @@ add('POST', /^\/api\/resources\/([^/]+)\/distribution$/, (s, ctx, m) => {
 
 // ---- Channels ------------------------------------------------------------
 
-add('GET', /^\/api\/channels$/, (s) => json({ channels: s.fixtures.channels, deliveries: s.fixtures.deliveries }))
+add('GET', /^\/api\/channels$/, (s) => json(s.fixtures.channels))
 add('POST', /^\/api\/channels$/, (s, ctx) => {
-  const body = jsonBody(ctx)
+  const decoded = decodeChannelRequest(ctx)
+  if (decoded.error) return decoded.error
+  const body = decoded.body
   const row = {
-    id: nextId(s, 'channel'), name: body.name || 'Channel', kind: body.kind || 'slack', enabled: body.enabled !== false,
-    threadId: body.threadId || '', signingKeyEnv: body.signingKeyEnv || '', destination: body.destination || '',
-    participants: body.participants || [],
+    id: nextId(s, 'channel'), name: body.name || 'Channel', kind: body.kind || 'slack',
+    // agenthub stores the decoded bool: omitting `enabled` is false, and a
+    // disabled channel then refuses webhooks. The workbench create form
+    // therefore sends `enabled: true`.
+    enabled: body.enabled === true,
+    threadId: body.threadId || '', signingKeyEnv: body.signingKeyEnv || '',
+    config: channelConfig(body.config),
+    ownerId: 'user-e2e',
   }
   s.fixtures.channels.push(row)
   s.fixtures.deliveries[row.id] = []
@@ -692,15 +737,26 @@ add('POST', /^\/api\/channels$/, (s, ctx) => {
 })
 add('PUT', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
   const row = find(s.fixtures.channels, m[1])
-  if (row) Object.assign(row, jsonBody(ctx))
-  return json(row || {})
+  if (!row) return json({})
+  const decoded = decodeChannelRequest(ctx)
+  if (decoded.error) return decoded.error
+  const body = decoded.body
+  // Same merge as agenthub: an empty name / thread / signing key leaves the
+  // stored value, config is written only when the field is present, and
+  // enabled is always taken from the request (a missing bool is false).
+  if (body.name) row.name = body.name
+  row.enabled = body.enabled === true
+  if (body.config != null) row.config = channelConfig(body.config)
+  if (body.signingKeyEnv) row.signingKeyEnv = body.signingKeyEnv
+  if (body.threadId) row.threadId = body.threadId
+  return json(row)
 })
 add('DELETE', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
   remove(s.fixtures.channels, m[1])
   delete s.fixtures.deliveries[m[1]]
   return json({ ok: true })
 })
-add('GET', /^\/api\/channels\/([^/]+)\/deliveries$/, (s, ctx, m) => json({ deliveries: s.fixtures.deliveries[m[1]] || [] }))
+add('GET', /^\/api\/channels\/([^/]+)\/deliveries$/, (s, ctx, m) => json(s.fixtures.deliveries[m[1]] || []))
 add('POST', /^\/api\/channels\/([^/]+)\/deliveries\/([^/]+)\/retry$/, (s, ctx, m) => {
   const row = find(s.fixtures.deliveries[m[1]] || [], m[2])
   if (!row) return code('delivery_not_found', 404)

@@ -51,7 +51,7 @@
 |---|---|
 | F2.1 | `GET /api/workspace` → agent 卡片（形象头像、显示名、头衔、健康态）+ 最近活动流 |
 | F2.2 | 待审批分组：`state == input-required` 的任务单独成组，提供「批准 / 拒绝 / 查看」 |
-| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit`；侧边栏左下角在桌面应用版本后同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（形如 `agent X · dsh Y`，来自 agenthub 运行时缓存，挂载时读取并每 5 分钟低频刷新、卸载时停止，缺失的字段不渲染） |
+| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit`；侧边栏左下角在桌面应用版本后同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（来自 agenthub 运行时缓存，挂载时读取并每 5 分钟低频刷新、卸载时停止，缺失的字段不渲染）。标签、`stale` / `mixed` 标记与「更新于」前缀走 `shell-copy.js` 的 13 语 copy 键；`runtimeVersions` 优先、顶层字段兜底；tooltip 的 `updatedAt` 经 `formatTime(value, lang)` 按当前语言格式化，解析失败显示破折号 |
 
 ### F3 协作会话 Threads
 
@@ -96,7 +96,7 @@
 | 编号 | 需求 |
 |---|---|
 | F6.1 | 通道类型：`slack` / `teams` / `telegram`（入站 webhook + 出站回复）、`sms`（仅出站） |
-| F6.2 | 客户端：通道列表、新建/编辑、启用开关、绑定线程与参与者、投递回执列表（方向/状态/错误码）；**出站失败也落一条 `failed` 回执并保留原文**，未送达的回执带「重试」按钮（`POST /api/channels/{id}/deliveries/{did}/retry`，重试成功即原地翻成 `delivered`，不新增回执行），已送达/入站/无原文的不给重试入口（服务端 409），删除/重试失败用本地化文案内联提示而非静默吞错 |
+| F6.2 | 客户端：通道列表、新建/编辑、启用开关、绑定线程与参与者、投递回执列表（方向/状态/错误码）；**出站失败也落一条 `failed` 回执并保留原文**，未送达的回执带「重试」按钮（`POST /api/channels/{id}/deliveries/{did}/retry`，重试成功即原地翻成 `delivered`，不新增回执行），已送达/入站/无原文的不给重试入口（服务端 409），删除/重试失败用本地化文案内联提示而非静默吞错。写入只发 agenthub `channelRequest` 六字段（`kind` / `name` / `enabled` / `config` / `signingKeyEnv` / `threadId`），`destination` / `participants` 放进 `config`；开关不得回传 `id` / `ownerId` 等服务端自有键。新建必须带 `enabled: true`（Go `bool` 零值是 `false`，省略会使新通道拒绝 webhook）。列表与回执接受裸数组与 `{channels}` / `{deliveries}` 两种信封 |
 | F6.3 | 服务端入站：`POST /api/channels/{id}/webhook` 为 **public**，靠平台签名校验 |
 | F6.4 | Slack：`X-Slack-Signature` = HMAC-SHA256(`v0:{ts}:{body}`)，5 分钟重放窗；Teams：HMAC；Telegram：`X-Telegram-Bot-Api-Secret-Token`。一律 `hmac.Equal` 常量时间比较 |
 | F6.5 | `external_ref` 唯一键幂等去重；复用既有 `RateLimit` |
@@ -180,7 +180,7 @@
 | F13.3 | **已落地**：调度器为「Router 层 + Worker 层」双层结构。cron 到期 / 会话消息 / 渠道 webhook / 手动注入统一入 Trigger 队列并按去重键幂等；程序层规则（来源模式 `off\|candidate\|request_only`、发起者白名单、@提及、关键词、静默时段）先筛，候选再一拍批量一次语义判定（模型不可用时逐条回退规则，绝不放行）；通过的生成 Ticket 交 Worker 执行，复用 hub 任务状态机（`input-required` 即人工介入） | Octop APScheduler、dsh superagent router |
 | F13.4 | 主动推送：触发后生成会话消息/任务并走 F5 通知；失败按退避重试（默认 3 次，槽位上限 8） | openmuse 退避告警、Octop 主动推送 |
 | F13.5 | **已落地**：订阅直通——Ticket 与 Thread 多对多订阅，同一 Thread 后续事件直接扇出到已订阅 Worker（人类消息优先），支持退订、交回 Router（每条触发仅一次）、Ticket 结束时未读事件回流判定 | dsh superagent router |
-| F13.6 | **已落地**：控制台可视化——目标页显示「下次到期倒计时 / 该目标运行历史 / 最近触发流与队列水位」，标注判定结果并可跳转任务，提供立即运行、推进一拍、取消/交回操作；调度事件经 SSE 实时跟随并支持 `since` 回放 | Studio 试跑、observability 分层 |
+| F13.6 | **已落地**：控制台可视化——目标页显示「下次到期倒计时 / 该目标运行历史 / 最近触发流与队列水位」，标注判定结果并可跳转任务，提供立即运行、推进一拍、取消/交回操作；调度事件经 SSE 实时跟随并支持 `since` 回放。`GET /api/schedules` 同时接受 agenthub 的裸数组与 `{schedules}` 包装 | Studio 试跑、observability 分层 |
 | F13.7 | **已落地**：控制台消费全部调度端点——`listRouterPolicies` 渲染来源模式/白名单/关键词并由 `saveRouterPolicy(source, patch)` 回写（来源在路径里，正文只承载可编辑的那一半）；触发行 `getRouterTrigger`、工单行 `getRouterTicket` 按需取详情，再点折叠；`subscribeRouterEvents(0, …)` 的帧去抖合并成一次重载；线程侧 `dropRouterSubscription(threadId)` 退订，`not_found` 视为已达目的 | — |
 
 ### F14 技能与知识库
@@ -314,14 +314,14 @@
 | GET | `/api/resources/{id}/manual` | `resources:read` | 技能记录所指的 SKILL.md 原文：`{ resource_id, name, version, title, content, bytes, sha256 }`；无手册 / 非 skill / 不可见之外的情形：非 skill 400 `invalid_kind`，无手册 404 `not_found`，超过 256 KiB 413 `payload_too_large`，端点不可达 502 `resource_unreachable`（F9.2 / F20.7） |
 | GET | `/api/resources/{id}/distribution` | `resources:read` | 服务端按 `kind_config.agent.mcp/skills` 解析出的能力包：`mcp` / `skills` / `unresolved` / `missing`；非 agent 400 `invalid_kind`，未知 / 不可见 404 `not_found`（F20） |
 | POST | `/api/resources/{id}/distribution` | `resources:write` | 把能力包作为一条任务投给该智能体，回 `{id}`；未接线 503 `feature_unavailable`，非 agent 400 `invalid_kind`，未知 / 不可见 404 `not_found`（F20） |
-| GET | `/api/channels` | `tasks:read` | 通道列表 |
-| POST | `/api/channels` | `tasks:write` | 新建通道 |
+| GET | `/api/channels` | `tasks:read` | 通道列表（agenthub 回裸数组；客户端同时接受 `{channels}`） |
+| POST | `/api/channels` | `tasks:write` | 新建通道；请求体仅六字段，新建带 `enabled: true` |
 | GET | `/api/channels/{id}` | `tasks:read` | 单个通道（编辑回显） |
-| PUT | `/api/channels/{id}` | `tasks:write` | 编辑（名称、启用、绑定线程、参与者、签名密钥环境变量名） |
+| PUT | `/api/channels/{id}` | `tasks:write` | 编辑（仅 `kind` / `name` / `enabled` / `config` / `signingKeyEnv` / `threadId`） |
 | DELETE | `/api/channels/{id}` | `tasks:write` | 删除 |
 | POST | `/api/channels/{id}/webhook` | **public** | 平台入站，签名校验 |
 | POST | `/api/channels/{id}/deliver` | `tasks:write` | 出站发送一条消息；失败也落 `failed` 回执并保留原文 |
-| GET | `/api/channels/{id}/deliveries` | `tasks:read` | 投递回执（方向 / 状态 / 错误码 / 时间） |
+| GET | `/api/channels/{id}/deliveries` | `tasks:read` | 投递回执（方向 / 状态 / 错误码 / 时间；agenthub 回裸数组） |
 | POST | `/api/channels/{id}/deliveries/{did}/retry` | `tasks:write` | 重试一条未送达的**出站**回执：原地翻成 `delivered`，不新增行；已送达 / 入站 / 无原文 → 409 `delivery_not_retryable`，回执不存在 → 404 `delivery_not_found` |
 | GET | `/api/connectors` | `resources:read` | `kind=mcp` 资源 + 策略 |
 | PUT | `/api/connectors/{id}/policy` | `resources:write` | 设置 `allowed`/`ask`/`off` |
@@ -334,7 +334,7 @@
 | POST | `/api/computers` | `resources:write` | 新建计算机会话（browser/shell/screen） |
 | GET | `/api/computers/{id}` | `resources:read` | 计算机会话详情 + 最近动作回显 |
 | DELETE | `/api/computers/{id}` | `resources:write` | 删除会话：先终止其执行租约再删行（F17） |
-| GET | `/api/schedules` | `tasks:read` | 目标/周期任务列表（F13） |
+| GET | `/api/schedules` | `tasks:read` | 目标/周期任务列表（F13；agenthub 回裸数组，客户端同时接受 `{schedules}`） |
 | POST | `/api/schedules` | `tasks:write` | 新建目标/周期任务 |
 | PUT | `/api/schedules/{id}` | `tasks:write` | 启停/编辑调度 |
 | DELETE | `/api/schedules/{id}` | `tasks:write` | 删除调度 |
@@ -597,6 +597,13 @@ M72 补模型凭据 2 条），
    `strings.TrimSpace` 语义（含 U+0085、不含 U+FEFF）裁剪直填密钥，stub 与控制台一致；
    `copy-fallback.spec.js`、
    `copy-keys.spec.js`、接线守卫、样式守卫与 v8 覆盖率四项 100% 保持全绿。
+54. 通道 / 调度 / 运行时版本契约（F6.2 / F13.6 / F2.3）：通道新建与开关只发送
+   `kind` / `name` / `enabled` / `config` / `signingKeyEnv` / `threadId`，新建带 `enabled: true`；
+   带 `ownerId` / `id` 或顶层 `destination` / `participants` 的写入对着 agenthub 与 E2E 桩都是
+   400 `bad_request`。`GET /api/channels`、`GET /api/channels/{id}/deliveries`、
+   `GET /api/schedules` 的裸数组能画出列表。侧边栏运行时版本行的标签、`stale` / `mixed`
+   与 tooltip 的「更新于」在 13 语下走 copy 表，`updatedAt` 按当前语言格式化。
+   `copy-fallback.spec.js`、`copy-keys.spec.js` 与桌面 stub 严格解码用例保持全绿。
 
 ## 7. 自动更新（F19）
 

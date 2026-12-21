@@ -111,6 +111,12 @@ describe('health, discovery and A2A', () => {
         },
       },
     })
+    expect(health.json).toMatchObject({
+      buildNote: '', protocolVersion: '1.0.0', env: 'dev', mode: 'mock',
+      tasks: 4, legacyMethods: true, pushEnabled: true,
+    })
+    expect(health.json.methods).toContain('message/send')
+    expect(health.json.resources).toMatchObject({ agent: 2 })
     expect((await call('GET', '/.well-known/agent-card.json')).json.name).toBe('e2e-agent')
     const a2a = await call('POST', '/a2a', { body: { jsonrpc: '2.0' } })
     expect(a2a.json.result.id).toBe('task-1')
@@ -364,7 +370,9 @@ describe('sandboxes', () => {
 
 describe('schedules', () => {
   it('lists, creates with defaults, updates, runs and deletes', async () => {
-    expect((await call('GET', '/api/schedules')).json.schedules).toHaveLength(1)
+    const listed = (await call('GET', '/api/schedules')).json
+    expect(Array.isArray(listed)).toBe(true)
+    expect(listed).toHaveLength(1)
 
     const made = await call('POST', '/api/schedules', { body: { goal: 'Nightly' } })
     const row = stub.state.fixtures.schedules.find((s) => s.id === made.json.id)
@@ -975,24 +983,32 @@ describe('skill manual', () => {
 })
 
 describe('channels', () => {
-  it('lists channels with their deliveries', async () => {
+  it('lists channels as the bare array agenthub returns', async () => {
     const res = await call('GET', '/api/channels')
-    expect(res.json.channels).toHaveLength(2)
-    expect(res.json.deliveries['channel-1']).toHaveLength(3)
+    expect(Array.isArray(res.json)).toBe(true)
+    expect(res.json).toHaveLength(2)
+    expect(res.json[0]).toMatchObject({ id: 'channel-1', config: { participants: ['agent-1'] } })
   })
 
   it('creates with defaults, updates, and deletes', async () => {
     const made = await call('POST', '/api/channels', { body: {} })
     expect(stub.state.fixtures.channels.find((c) => c.id === made.json.id)).toMatchObject({
-      name: 'Channel', kind: 'slack', enabled: true, threadId: '', participants: [],
+      name: 'Channel', kind: 'slack', enabled: false, threadId: '', config: {},
     })
+    const started = await call('POST', '/api/channels', { body: { name: 'On', kind: 'slack', enabled: true } })
+    expect(stub.state.fixtures.channels.find((c) => c.id === started.json.id)).toMatchObject({ enabled: true })
 
     const full = await call('POST', '/api/channels', {
-      body: { name: 'Pager', kind: 'sms', enabled: false, threadId: 'thread-2', signingKeyEnv: 'K', destination: '+1', participants: ['agent-1'] },
+      body: {
+        name: 'Pager', kind: 'sms', enabled: false, threadId: 'thread-2', signingKeyEnv: 'K',
+        config: { destination: '+1', participants: ['agent-1'] },
+      },
     })
-    expect(stub.state.fixtures.channels.find((c) => c.id === full.json.id)).toMatchObject({ enabled: false, destination: '+1' })
+    expect(stub.state.fixtures.channels.find((c) => c.id === full.json.id)).toMatchObject({
+      enabled: false, config: { destination: '+1' },
+    })
 
-    const updated = await call('PUT', `/api/channels/${made.json.id}`, { body: { name: 'Renamed' } })
+    const updated = await call('PUT', `/api/channels/${made.json.id}`, { body: { name: 'Renamed', enabled: true } })
     expect(updated.json.name).toBe('Renamed')
     expect((await call('PUT', '/api/channels/nope', { body: { name: 'x' } })).json).toEqual({})
 
@@ -1000,9 +1016,70 @@ describe('channels', () => {
     expect(stub.state.fixtures.deliveries[made.json.id]).toBeUndefined()
   })
 
+  it('refuses channel writes that carry fields agenthub does not decode', async () => {
+    const created = await call('POST', '/api/channels', { body: { name: 'Strict', kind: 'slack', enabled: true } })
+    const id = created.json.id
+    const before = { ...stub.state.fixtures.channels.find((c) => c.id === id) }
+
+    const spread = await call('PUT', `/api/channels/${id}`, {
+      body: { name: 'Strict', kind: 'slack', enabled: true, ownerId: 'u1', id },
+    })
+    expect(spread.status).toBe(400)
+    expect(spread.json).toEqual({ code: 'bad_request' })
+    expect(stub.state.fixtures.channels.find((c) => c.id === id)).toMatchObject(before)
+
+    const topLevel = await call('POST', '/api/channels', {
+      body: { name: 'Pager', kind: 'sms', destination: '+1', participants: ['agent-1'] },
+    })
+    expect(topLevel.status).toBe(400)
+    expect(topLevel.json).toEqual({ code: 'bad_request' })
+
+    expect((await call('POST', '/api/channels', { body: 'not-json' })).status).toBe(400)
+    expect((await call('PUT', `/api/channels/${id}`, { body: 'not-json' })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: [] })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: 'null' })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: '1' })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { name: 1 } })).status).toBe(400)
+    expect((await call('PUT', `/api/channels/${id}`, { body: { enabled: 'yes' } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { kind: 1 } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { enabled: 'yes' } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { signingKeyEnv: 1 } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { threadId: 1 } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { config: [] } })).status).toBe(400)
+    expect((await call('POST', '/api/channels', { body: { config: 'x' } })).status).toBe(400)
+
+    const cleared = await call('POST', '/api/channels', { body: { name: 'Null config', kind: 'slack', config: null } })
+    expect(stub.state.fixtures.channels.find((c) => c.id === cleared.json.id).config).toEqual({})
+
+    const merged = await call('PUT', `/api/channels/${id}`, { body: { enabled: true, config: null } })
+    expect(merged.status).toBe(200)
+    expect(merged.json.name).toBe('Strict')
+
+    const kept = await call('PUT', `/api/channels/${id}`, {
+      body: { name: '', enabled: true, threadId: '', signingKeyEnv: '', config: { destination: 'desk' } },
+    })
+    expect(kept.json).toMatchObject({ name: 'Strict', enabled: true, config: { destination: 'desk' } })
+
+    const disabled = await call('PUT', `/api/channels/${id}`, { body: { name: 'Strict' } })
+    expect(disabled.json.enabled).toBe(false)
+
+    const rebound = await call('PUT', `/api/channels/${id}`, {
+      body: { enabled: true, threadId: 'thread-2', signingKeyEnv: 'NEW_KEY' },
+    })
+    expect(rebound.json).toMatchObject({ enabled: true, threadId: 'thread-2', signingKeyEnv: 'NEW_KEY' })
+  })
+
+  it('treats a channel write with no body as an empty object', () => {
+    const result = route(stub.state, {
+      method: 'POST', path: '/api/channels', query: new URLSearchParams(''),
+      headers: {}, cookies: {},
+    })
+    expect(result.json.id).toBeTruthy()
+  })
+
   it('lists deliveries and retries a failed outbound one', async () => {
-    expect((await call('GET', '/api/channels/channel-1/deliveries')).json.deliveries).toHaveLength(3)
-    expect((await call('GET', '/api/channels/nope/deliveries')).json.deliveries).toEqual([])
+    expect((await call('GET', '/api/channels/channel-1/deliveries')).json).toHaveLength(3)
+    expect((await call('GET', '/api/channels/nope/deliveries')).json).toEqual([])
 
     const retried = await call('POST', '/api/channels/channel-1/deliveries/delivery-1/retry')
     expect(retried.json).toEqual({ ok: true, id: 'delivery-1' })

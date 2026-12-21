@@ -1001,7 +1001,7 @@ describe('Sidebar footer', () => {
     await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text())
       .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (stale)'))
     expect(wrapper.find('.sidebar-version').attributes('title'))
-      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (stale) · updated 2026-12-21T12:00:00Z')
+      .toBe(`v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (stale) · updated ${formatTime('2026-12-21T12:00:00Z', 'en')}`)
     delete window.__AGENTBUDDY_VERSION__
   })
 
@@ -1015,7 +1015,7 @@ describe('Sidebar footer', () => {
     await vi.waitFor(() => expect(mixed.wrapper.find('.sidebar-version').text())
       .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (mixed)'))
     expect(mixed.wrapper.find('.sidebar-version').attributes('title'))
-      .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (mixed) · updated 2026-12-21T12:00:00Z')
+      .toBe(`v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2 (mixed) · updated ${formatTime('2026-12-21T12:00:00Z', 'en')}`)
 
     checkHealth.mockResolvedValueOnce({
       agentVersion: '1.20.0', runtimeVersions: { stale: true, mixed: true },
@@ -1025,6 +1025,32 @@ describe('Sidebar footer', () => {
       .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 (mixed, stale)'))
     expect(both.wrapper.find('.sidebar-version').attributes('title'))
       .toBe('v0.4.0@1a2b3c4 · agent 1.20.0 (mixed, stale)')
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('localises the runtime version line and formats updatedAt in the current language', async () => {
+    setLang('zh')
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({
+      agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2',
+      runtimeVersions: { updatedAt: '2026-12-21T12:00:00Z', stale: true, mixed: true },
+    })
+    const { wrapper } = mountWith(Sidebar)
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text())
+      .toBe(`v0.4.0@1a2b3c4 · ${shellCopy.zh.runtimeAgent} 1.20.0 · ${shellCopy.zh.runtimeDsh} 0.2.2-rc.2 (${shellCopy.zh.runtimeMixed}, ${shellCopy.zh.runtimeStale})`))
+    expect(wrapper.find('.sidebar-version').attributes('title'))
+      .toBe(`v0.4.0@1a2b3c4 · ${shellCopy.zh.runtimeAgent} 1.20.0 · ${shellCopy.zh.runtimeDsh} 0.2.2-rc.2 (${shellCopy.zh.runtimeMixed}, ${shellCopy.zh.runtimeStale}) · ${shellCopy.zh.runtimeUpdated} ${formatTime('2026-12-21T12:00:00Z', 'zh')}`)
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('shows an em dash when the runtime updatedAt stamp cannot be parsed', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({
+      agentVersion: '1.20.0', updatedAt: 'not-a-stamp',
+    })
+    const { wrapper } = mountWith(Sidebar)
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-version').attributes('title'))
+      .toBe(`v0.4.0@1a2b3c4 · agent 1.20.0 · updated ${DASH}`))
     delete window.__AGENTBUDDY_VERSION__
   })
 

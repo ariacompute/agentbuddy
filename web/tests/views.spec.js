@@ -1479,6 +1479,7 @@ describe('ChannelsView', () => {
     expect(createChannel).toHaveBeenCalledWith({
       name: 'Ops',
       kind: 'slack',
+      enabled: true,
       threadId: undefined,
       signingKeyEnv: 'SLACK_SIGNING_KEY',
       config: { participants: ['agent-a', 'agent-b'] },
@@ -1500,7 +1501,7 @@ describe('ChannelsView', () => {
     await flushPromises()
 
     expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'Default key', signingKeyEnv: 'AGENTBUDDY_CHANNEL_SIGNING_KEY',
+      name: 'Default key', signingKeyEnv: 'AGENTBUDDY_CHANNEL_SIGNING_KEY', enabled: true,
     }))
 
     // A successful save resets the form; the next dialog must not start empty again.
@@ -1578,7 +1579,7 @@ describe('ChannelsView', () => {
     await flushPromises()
 
     expect(createChannel).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'Alerts', kind: 'sms', config: { destination: '+15551234567' },
+      name: 'Alerts', kind: 'sms', enabled: true, config: { destination: '+15551234567' },
     }))
   })
 

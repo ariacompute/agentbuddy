@@ -136,9 +136,9 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1287** 条用例）：
-  语句/行 **100%**、分支 **100%**、函数 **100%**（16342 条语句、3377–3378 个分支、665 个函数、16342 行；
-  分支数随机器与并发度不同有小幅浮动（区间实测 3377–3378；历史基线 3349 / 3350 / 3357 / 3359 / 3368 / 3375 / 3376），
+  `text-summary` + `text`，不写报告目录），当前基线（47 个 spec、**1295** 条用例）：
+  语句/行 **100%**、分支 **100%**、函数 **100%**（16457 条语句、3402–3403 个分支、665 个函数、16457 行；
+  分支数随机器与并发度不同有小幅浮动（区间实测 3402–3403；历史基线 3349 / 3350 / 3357 / 3359 / 3368 / 3375 / 3376 / 3377 / 3378 / 3401 / 3402），
   不写单值；门禁只钉四项 100%，数字仅作量级记录）；
   `vitest` 与 `@vitest/coverage-v8` **版本必须完全一致**（当前同为 `2.1.9`，写死不用 `^`）：
   混版本会打印 "Running mixed versions is not supported"，且覆盖率数字不可信；
@@ -159,7 +159,7 @@ desktop/
   `tests/round4.spec.js` 按「界面 → 端点」逐面钉住正常与异常双路径（知识库、资源新建、
   连接器动作、计算机卡片、调度策略/详情、@提及与解除订阅），防止「有封装无界面」回归。
 - **文案键守卫**：`tests/copy-keys.spec.js` 静态扫描 `src/**` 的 `t()` 调用，按文件里
-  `useCopy('ns')` 决定的命名空间断言字面量键存在且非空（当前 539 处；`const`/`let`/`var` 三种
+  `useCopy('ns')` 决定的命名空间断言字面量键存在且非空（当前 627 处；`const`/`let`/`var` 三种
   声明都识别，写成 `let` 不再让整份文件被静默跳过）。缺键返回 `undefined`
   在模板里渲染成空白，覆盖率与 `copy-fallback.spec.js` 都拦不住——`ApprovalCard` 的三个按钮
   就这样在 13 语下全空过了一轮。12 处非字面量调用（`t(key)`、`t(map[x])`）以
@@ -207,10 +207,10 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；27 spec / **532** 用例、
-  **4056** 语句、**1526–1527** 分支、**291** 函数），`bun run test:coverage` 验，
-  CI 的 `scripts` job 不需要 Rust 工具链。分支数随机器与并发度不同有小幅浮动（区间实测 1526–1527；
-  历史基线 1418 / 1419 / 1519 / 1520 / 1525 / 1527 / 1528），不写单值；
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；27 spec / **535** 用例、
+  **4137** 语句、**1579–1580** 分支、**294** 函数），`bun run test:coverage` 验，
+  CI 的 `scripts` job 不需要 Rust 工具链。分支数随机器与并发度不同有小幅浮动（区间实测 1579–1580；
+  历史基线 1418 / 1419 / 1519 / 1520 / 1525 / 1526 / 1527 / 1528 / 1535），不写单值；
   门禁只钉四项 100%，不钉随机器 / 并发度漂移的单值。
   `e2e/**` 指桌面套件的**支撑代码**（stub、error contract、harness、driver、两个 launcher），
   不是 `e2e/specs`（那些是测试本身，跑在真二进制上）：它们用真 socket / 真子进程 / 注入的
@@ -248,8 +248,8 @@ desktop/
 - **stub 加路由必须同时加探针**：`e2e/contract/route-probes.mjs` 里一条路由一个探针
   （方法 + 具体路径 + 断言的状态/信封），`desktop/tests/e2e-route-probes.spec.js` 在无 socket 的
   情况下比对 `routeKeys()`：漏探针、探针指不到任何路由、或表序把某条路由遮蔽掉（`route()` 是
-  首个命中，`/api/sandboxes/stats` 也符合 `{id}`）都直接红；`specs/stub-contract.spec.js` 再把
-  81 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
+  首个命中，`/api/sandboxes/stats` 也符合 `{id}`）都直接红；  `specs/stub-contract.spec.js` 再把
+  82 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
   `web/src/lib/errors.js` 的 `CODE_KEYS` 里（`desktop/tests/e2e-contract.spec.js` 静态校验），
   否则界面会掉到机器拼写，而旅程断言「本地化文案」其实断的是拼写。
 - **stub 要说服务端的字段**：span 只发 `label` / `resourceId` / `startAt` / `durationMs` / `status`
@@ -257,8 +257,14 @@ desktop/
   `completed` / `failed`、其余原样交给样式表；`GET /api/resources` 也要按端点语义支持
   `q` / `kind` / `limit` / `offset` 并回 `{resources,total,counts,health}`（`limit: 0` = 全量，
   `counts` / `health` 与 kind 过滤无关；`q` 只匹配 `id` / `name` / `description` / `endpoint` /
-  `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。fixtures 与端点的偏差会让旅程在假数据上通过，
-  而真实服务端一接就空白——traces 的 `name` 就是这样空过一轮的。
+  `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。`GET /api/channels`、
+  `GET /api/channels/{id}/deliveries` 与 `GET /api/schedules` 回裸数组，与 agenthub v1.27.0 一致；
+  `/healthz` 回 21 个键（含 `buildNote` / `protocolVersion` / `env` / `mode` / `resources` /
+  `health` / `tasks` / `methods` / `legacyMethods` / `pushEnabled` 以及运行时新鲜度）。
+  通道写入走与服务端相同的六字段解码器（`kind` / `name` / `enabled` / `config` /
+  `signingKeyEnv` / `threadId`）：未知字段、类型不对或畸形 JSON 一律 400 `bad_request`；
+  省略 `enabled` 按 Go 零值存 `false`。fixtures 与端点的偏差会让旅程在假数据上通过，
+  而真实服务端一接就空白——traces 的 `name` 与通道整条摊平回传就是这样空过一轮的。
 - **stub 的模型凭据只有写语义**：`kind_config.model` 写入时接受 `api_key` 明文 / `clear_api_key` /
   `api_key_env`，但 `GET` / `POST` / `PUT` 的响应一律剥掉 `api_key`、`clear_api_key`、`api_key_configured`，
   只按已存密钥回派生标志 `api_key_configured: true`；空 key 保留已存值，`clear_api_key` 或非空

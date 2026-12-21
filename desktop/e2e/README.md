@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 166 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 167 cases.
 
 ## Architecture
 
@@ -151,11 +151,11 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 166 cases)
+## Case matrix (16 specs / 167 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
-| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, model credential write semantics, model descriptor validation, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId`, model `api_key` stripped on write with `api_key_configured` / preserve / clear | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, contradictory model credentials 400 `invalid_kind_config`, invalid model descriptors (non-http(s) endpoint, unknown `provider_mode`, bad `api_key_env`, missing endpoint) 400 `invalid_kind_config`, error field names, limits |
+| `stub-contract` | endpoints, auth, SSE `since` replay, multipart, fault injection, redacted logs, model credential write semantics, model descriptor validation, channel write decoder and bare-array list envelopes, `/healthz` 21-key shape, one probe per published route | all endpoints 200, every route in `contract/route-probes.mjs` answers with its documented status and envelope, login swaps Cookie, CRUD, `{deleted,kept}`, delete approvals by `taskId`, model `api_key` stripped on write with `api_key_configured` / preserve / clear, `GET /api/channels` / deliveries / schedules as bare arrays | 401/403/405/503 `feature_off`/500/empty/down, second decision 409, repeated resource id 400, contradictory model credentials 400 `invalid_kind_config`, invalid model descriptors (non-http(s) endpoint, unknown `provider_mode`, bad `api_key_env`, missing endpoint) 400 `invalid_kind_config`, channel writes with unknown fields 400 `bad_request`, error field names, limits |
 | `cross-repo-contract` | the error codes the abilities screen tells apart, against the stub **and** a real agenthub | a temporary skill is created and deleted, both verbs answer; a direct model key with a leading U+0085 is accepted | non-agent GET/POST → 400 `invalid_kind`; unknown GET/POST → 404 `not_found`; a repeated id → 400 `resource_already_exists`; contradictory model credentials and invalid model descriptors → 400 `invalid_kind_config`; all read `contract/error-contract.mjs` |
 | `connect` | F1 connect page, healthz probe, cert toggle, 13 languages / RTL, preferences | successful probe and saved address, 13-language table, `ar` sets `dir=rtl` | empty / invalid / unreachable address each with localized message |
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
@@ -193,8 +193,10 @@ a probe fits no route, or table order shadows a route; `specs/stub-contract.spec
 runs every probe over a real socket and resets the fixtures before each one.
 
 So a new stub endpoint means a new probe, in the same commit. A route that returns an
-envelope (`{ tasks }`, `{ deliveries }`) declares `expect.keys`; the four SSE routes
+envelope (`{ tasks }`) declares `expect.keys`; a bare list (`GET /api/channels`,
+deliveries, schedules, connector approvals) declares `array: true`; the four SSE routes
 carry `stream: true` and the two uploads describe their multipart field via `form`.
+Channel POST/PUT probes send only the six fields agenthub decodes.
 Every machine code a stub handler can emit must also exist in `web/src/lib/errors.js`'s
 `CODE_KEYS`, which `desktop/tests/e2e-contract.spec.js` checks statically.
 
@@ -227,6 +229,12 @@ Every machine code a stub handler can emit must also exist in `web/src/lib/error
   avoid polluting the real PostgreSQL. The file-upload case uses a unique temp filename
   each time and best-effort cleans up in `finally` to avoid an `EPERM` from a lingering
   Windows handle that would make the next journey falsely fail.
+  Live journeys that open a task or thread detail seed a real A2A turn when the hub
+  store is empty (`ensureLiveTask` / `ensureLiveDetail`); that seed addresses
+  `demo-agent`, so the live server must expose a sendable agent under that id
+  (`AGENTHUB_SEED_DEMO=true` or an equivalent registered resource). The live file
+  delete journey uploads one file through the Files screen first, then deletes it,
+  because a live store starts with no fixture row.
 - live contract-only (`E2E_BACKEND=live E2E_CONTRACT_ONLY=1`): no stub, no WebView, no
   desktop binary. `cross-repo-contract.spec.js` logs in over HTTP with
   `E2E_LIVE_EMAIL` / `E2E_LIVE_PASSWORD`, creates one uniquely named skill, asserts the

@@ -61,8 +61,9 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       if (info.backend === 'stub') {
         await waitForText(wd, 'e2e-stub-1.0', info.timeoutMs)
         await waitForText(wd, 'abc1234', info.timeoutMs)
-        await waitForText(wd, 'agent e2e-agent-1.0', info.timeoutMs)
-        await waitForText(wd, 'dsh e2e-dsh-2.0', info.timeoutMs)
+        const stubLang = (await rootState(wd)).lang || 'en'
+        await waitForText(wd, `${t('shell', 'runtimeAgent', stubLang)} e2e-agent-1.0`, info.timeoutMs)
+        await waitForText(wd, `${t('shell', 'runtimeDsh', stubLang)} e2e-dsh-2.0`, info.timeoutMs)
       } else {
         // The shared WebView may be in any of the 13 languages (the sweep
         // restores en only in afterEach), so resolve the label in the language
@@ -72,8 +73,12 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
         const health = await proxy.forward('/healthz')
         expect(health.status).toBe(200)
         if (health.body?.version) await waitForText(wd, String(health.body.version), info.timeoutMs)
-        if (health.body?.agentVersion) await waitForText(wd, `agent ${health.body.agentVersion}`, info.timeoutMs)
-        if (health.body?.dshVersion) await waitForText(wd, `dsh ${health.body.dshVersion}`, info.timeoutMs)
+        if (health.body?.agentVersion) {
+          await waitForText(wd, `${t('shell', 'runtimeAgent', lang)} ${health.body.agentVersion}`, info.timeoutMs)
+        }
+        if (health.body?.dshVersion) {
+          await waitForText(wd, `${t('shell', 'runtimeDsh', lang)} ${health.body.dshVersion}`, info.timeoutMs)
+        }
       }
     })
   })
@@ -89,9 +94,12 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       // The sidebar reads /healthz on mount and every five minutes; a reload
       // is what makes the patched fixture visible to the page now.
       await wd.execute('window.location.reload()')
+      const lang = (await rootState(wd)).lang || 'en'
+      const agentLine = `${t('shell', 'runtimeAgent', lang)} e2e-agent-1.0`
+      const marks = `(${t('shell', 'runtimeMixed', lang)}, ${t('shell', 'runtimeStale', lang)})`
       await waitFor(async () => {
         const text = await pageText(wd)
-        return text.includes('agent e2e-agent-1.0') && text.includes('(mixed, stale)')
+        return text.includes(agentLine) && text.includes(marks)
       }, 'stale runtime version mark', info.timeoutMs)
       // Restore the fixture and reload so the shared WebView is not left stale.
       await proxy.setHealthzState({
@@ -101,7 +109,7 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       await wd.execute('window.location.reload()')
       await waitFor(async () => {
         const text = await pageText(wd)
-        return text.includes('agent e2e-agent-1.0') && !text.includes('(mixed, stale)')
+        return text.includes(agentLine) && !text.includes(marks)
       }, 'stale runtime version mark to clear', info.timeoutMs)
     })
   })

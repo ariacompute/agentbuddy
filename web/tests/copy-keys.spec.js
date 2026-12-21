@@ -285,6 +285,21 @@ describe('copy keys used by the source', () => {
     expect(missing).toEqual([])
   })
 
+  it('keeps the sidebar runtime-version line on copy keys', () => {
+    // copy-keys only sees `t('…')` calls. The v20 assessment found the
+    // freshness marks (`stale` / `mixed`) and the `updated` tooltip prefix
+    // written as English literals in Sidebar.vue, which this scanner cannot
+    // catch on its own. Pin the call sites so a regression goes back to a
+    // hardcoded English line.
+    const src = readFileSync(join(srcRoot, 'components/Sidebar.vue'), 'utf8')
+    for (const key of ['runtimeAgent', 'runtimeDsh', 'runtimeStale', 'runtimeMixed', 'runtimeUpdated']) {
+      expect(src, `Sidebar.vue must resolve ${key} through t()`).toContain(`t('${key}')`)
+    }
+    expect(src).not.toMatch(/marks\.push\('stale'\)/)
+    expect(src).not.toMatch(/marks\.push\('mixed'\)/)
+    expect(src).not.toMatch(/`updated \$\{/)
+  })
+
   it('recognises let / var aliases, not only const', () => {
     // `let { t } = useCopy('hub')` used to make the scanner skip the whole file
     // silently: the guard stayed green while that screen went unchecked.

@@ -7,14 +7,15 @@
 // two patterns are therefore all visible without hand-copying regex sources —
 // editing a pattern only has to keep the paths it still accepts.
 //
-// `expect.keys` is the envelope the screen destructures (`{ tasks }`, not a
-// bare array); `stream` marks the four SSE endpoints, which are read for their
-// headers and one frame instead of a JSON body. `form` builds a multipart body:
-// the two upload routes are only reachable that way.
+// `expect.keys` is the envelope the screen destructures (`{ tasks }`);
+// `expect.array` is a bare list, which is what agenthub returns for channels,
+// schedules and deliveries. `stream` marks the four SSE endpoints, which are
+// read for their headers and one frame instead of a JSON body. `form` builds a
+// multipart body: the two upload routes are only reachable that way.
 
 export const ROUTE_PROBES = [
   // ---- Health / discovery / A2A ------------------------------------------
-  { method: 'GET', path: '/healthz', expect: { status: 200, keys: ['status', 'auth', 'version', 'agentVersion', 'dshVersion', 'updatedAt', 'stale', 'mixed', 'runtimeVersions'] } },
+  { method: 'GET', path: '/healthz', expect: { status: 200, keys: ['status', 'auth', 'version', 'commit', 'buildNote', 'agentVersion', 'dshVersion', 'updatedAt', 'stale', 'mixed', 'runtimeVersions', 'protocolVersion', 'env', 'mode', 'resources', 'health', 'tasks', 'methods', 'legacyMethods', 'pushEnabled', 'database'] } },
   { method: 'GET', path: '/.well-known/agent.json', expect: { status: 200, keys: ['protocolVersion'] } },
   { method: 'POST', path: '/a2a', body: {}, expect: { status: 200, keys: ['jsonrpc', 'result'] } },
 
@@ -66,7 +67,7 @@ export const ROUTE_PROBES = [
   { method: 'GET', path: '/api/sandbox-nodes', expect: { status: 200, keys: ['nodes'] } },
 
   // ---- Schedules ----------------------------------------------------------
-  { method: 'GET', path: '/api/schedules', expect: { status: 200, keys: ['schedules'] } },
+  { method: 'GET', path: '/api/schedules', expect: { status: 200, array: true } },
   { method: 'POST', path: '/api/schedules', body: { goal: 'Probe goal' }, expect: { status: 200, keys: ['id'] } },
   { method: 'PUT', path: '/api/schedules/schedule-1', body: { goal: 'Renamed', enabled: false }, expect: { status: 200, keys: ['id', 'goal', 'enabled'] } },
   { method: 'DELETE', path: '/api/schedules/schedule-1', expect: { status: 204 } },
@@ -98,11 +99,11 @@ export const ROUTE_PROBES = [
   { method: 'POST', path: '/api/resources/resource-1/distribution', body: {}, expect: { status: 200, keys: ['id'] } },
 
   // ---- Channels -----------------------------------------------------------
-  { method: 'GET', path: '/api/channels', expect: { status: 200, keys: ['channels', 'deliveries'] } },
+  { method: 'GET', path: '/api/channels', expect: { status: 200, array: true } },
   { method: 'POST', path: '/api/channels', body: { name: 'Probe channel', kind: 'slack' }, expect: { status: 200, keys: ['id'] } },
   { method: 'PUT', path: '/api/channels/channel-1', body: { name: 'Renamed', enabled: false }, expect: { status: 200, keys: ['id', 'name', 'enabled'] } },
   { method: 'DELETE', path: '/api/channels/channel-1', expect: { status: 200, keys: ['ok'] } },
-  { method: 'GET', path: '/api/channels/channel-1/deliveries', expect: { status: 200, keys: ['deliveries'] } },
+  { method: 'GET', path: '/api/channels/channel-1/deliveries', expect: { status: 200, array: true } },
   { method: 'POST', path: '/api/channels/channel-1/deliveries/delivery-1/retry', body: {}, expect: { status: 200, keys: ['ok', 'id'] } },
   { method: 'POST', path: '/api/channels/channel-1/webhook', body: { text: 'probe' }, expect: { status: 200, keys: ['ok', 'deduplicated'] } },
 

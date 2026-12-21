@@ -42,6 +42,10 @@ async function save() {
     const payload = {
       name: form.value.name,
       kind: form.value.kind,
+      // agenthub's Enabled is a bool: omitting it stores false and the new
+      // channel would refuse webhooks. The create form has no enable switch,
+      // so a newly saved channel starts on.
+      enabled: true,
       threadId: form.value.threadId || undefined,
       signingKeyEnv: form.value.signingKeyEnv.trim() || DEFAULT_SIGNING_KEY_ENV,
       config,

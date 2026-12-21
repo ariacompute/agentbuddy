@@ -50,7 +50,7 @@ export function makeFixtures() {
     },
     healthz: {
       status: 'ok', auth: 'session', database: 'up',
-      version: 'e2e-stub-1.0', commit: 'abc1234',
+      version: 'e2e-stub-1.0', commit: 'abc1234', buildNote: '',
       agentVersion: 'e2e-agent-1.0', dshVersion: 'e2e-dsh-2.0',
       updatedAt: ISO, stale: false, mixed: false,
       runtimeVersions: {
@@ -61,6 +61,15 @@ export function makeFixtures() {
           },
         },
       },
+      protocolVersion: '1.0.0', env: 'dev', mode: 'mock',
+      resources: { agent: 2, model: 0, mcp: 0, skill: 0, cli: 0 },
+      health: { healthy: 1, degraded: 1, unknown: 0 },
+      tasks: 4,
+      methods: [
+        'message/send', 'message/stream', 'tasks/get', 'tasks/cancel',
+        'tasks/resume', 'tasks/pushNotification/set', 'tasks/pushNotification/get',
+      ],
+      legacyMethods: true, pushEnabled: true,
     },
     agents: [
       // `avatar_ref` is what the thread row renders (P3-7): the nested persona,
@@ -107,8 +116,8 @@ export function makeFixtures() {
       makeTask('task-4', 'failed'),
     ],
     channels: [
-      { id: 'channel-1', name: 'Ops Slack', kind: 'slack', enabled: true, threadId: 'thread-1', signingKeyEnv: 'SLACK_SIGNING', destination: '', participants: ['agent-1'] },
-      { id: 'channel-2', name: 'SMS pager', kind: 'sms', enabled: false, threadId: 'thread-2', signingKeyEnv: '', destination: '+100000000', participants: [] },
+      { id: 'channel-1', name: 'Ops Slack', kind: 'slack', enabled: true, threadId: 'thread-1', signingKeyEnv: 'SLACK_SIGNING', config: { destination: '', participants: ['agent-1'] }, ownerId: 'user-e2e' },
+      { id: 'channel-2', name: 'SMS pager', kind: 'sms', enabled: false, threadId: 'thread-2', signingKeyEnv: '', config: { destination: '+100000000', participants: [] }, ownerId: 'user-e2e' },
     ],
     deliveries: {
       'channel-1': [
@@ -207,12 +216,12 @@ export const EMPTY_SHAPES = {
   '/api/workspace': { agents: [], activity: [] },
   '/api/threads': { threads: [] },
   '/api/tasks': { tasks: [] },
-  '/api/channels': { channels: [] },
+  '/api/channels': [],
   '/api/connectors': { connectors: [] },
   '/api/connectors/approvals': [],
   '/api/resources': { resources: [] },
   '/api/computers': { computers: [] },
-  '/api/schedules': { schedules: [] },
+  '/api/schedules': [],
   '/api/router/triggers': { triggers: [] },
   '/api/router/tickets': { tickets: [] },
   '/api/router/policies': { policies: [] },

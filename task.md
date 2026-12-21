@@ -3352,3 +3352,31 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | 复现（无 `AGENTHUB_ENCRYPTION_KEY` 的隔离 agenthub） | `cross-repo-contract` **1 failed / 6 passed**，失败为直填密钥返回 `503 credential_encryption_unavailable`，与流水线报错一致 |
 | 修复环境（同服务端设置 `AGENTHUB_ENCRYPTION_KEY=e2e-test-encryption-key-at-least-32-bytes`） | `E2E_BACKEND=live E2E_CONTRACT_ONLY=1` 下 `cross-repo-contract` **7 passed** |
 | `.github/workflows/ci.yml` | YAML 解析通过 |
+
+## M80 — 完整度评估 v20「4. 本轮发现」修复（2026-12-21）
+
+### 1. 要求
+
+按 v20 评估 §4.2 修复 P3-1（通道新建省略 `enabled`）、P3-2（桩未复刻严格解码器与裸数组信封）、P3-3（侧边栏运行时版本文案硬编码英文）、P3-4（`AGENTS.md` 覆盖率基线过期）、P3-5（文档零更新）。P3-6 发版与 P3-7 图册版本戳不在本轮范围。
+
+### 2. 修复
+
+| 项 | 改动 |
+| --- | --- |
+| P3-1 | `web/src/views/ChannelsView.vue` 新建载荷补 `enabled: true`（Go `bool` 零值为 `false`，省略会使新通道拒绝 webhook）。开关仍只发 `kind` / `name` / `enabled` / `config` / `signingKeyEnv` / `threadId`；`destination` / `participants` 仍走 `config`。`SchedulesView` 继续同时接受裸数组与 `{schedules}`。`web/tests/views.spec.js` 断言新建带 `enabled: true`。 |
+| P3-2 | `desktop/e2e/stub/routes.mjs` 的通道写入按 agenthub `channelRequest` 六字段解码，未知字段 / 类型错误 / 畸形 JSON 回 400 `bad_request`；省略 `enabled` 按零值存 `false`；PUT 合并语义对齐服务端。`GET /api/channels`、deliveries、`GET /api/schedules` 回裸数组。`fixtures.mjs` 的 `/healthz` 补齐 21 键，通道行改用 `config`。`route-probes.mjs` 同步信封与键集。`desktop/tests/e2e-stub-http.spec.js` 覆盖严格解码、合并与裸数组。 |
+| P3-3 | `Sidebar.vue` 的运行时标签、`stale` / `mixed` 与 tooltip「更新于」走 `shell-copy.js` 五枚 13 语键；`updatedAt` 经 `formatTime(value, lang)` 格式化。`components.spec.js` 覆盖中文与非法时间戳；`copy-keys.spec.js` 钉住五处 `t()`；`settings-i18n-theme.spec.js` 改为按当前语言解析 copy 键。 |
+| P3-4 | `AGENTS.md` 更新 web（47 spec / **1295** 用例、16457 语句、3402–3403 分支、665 函数）与 desktop（27 spec / **535** 用例、4137 语句、1579–1580 分支、294 函数）基线，并把 copy-keys 字面量计数改为 627、探针数改为 82。 |
+| P3-5 | `README.md` / `README_cn.md` 补运行时版本本地化与通道/调度契约；`requirements.md` 更新 F2.3、F6.2、F13.6 与接口表，并新增验收第 54 条；`desktop/e2e/README.md` 更新 16 specs / **167** cases，记录 live 模式需要可发送的 `demo-agent` 以及「先上传再删除」文件旅程。 |
+
+### 3. 校验（本机实跑，Node 22.24.0）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **47 spec / 1295 用例全绿** |
+| `cd web && bun run test:coverage`（并行 / 串行） | 四项 **100%**（16457 语句 / 3402–3403 分支 / 665 函数 / 16457 行） |
+| `cd web && bun run build` | 通过（主 JS 743.76 kB，gzip 279.67 kB；CSS 42.91 kB；three 753.47 kB） |
+| `cd desktop && bun run test` | **27 spec / 535 用例全绿** |
+| `cd desktop && bun run test:coverage`（并行 / 串行） | 四项 **100%**（4137 语句 / 1579–1580 分支 / 294 函数 / 4137 行） |
+| `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | **25 passed / 142 skipped（167）**（`stub-contract` 18 + `cross-repo-contract` 7） |
+| `cd desktop && bun run test:e2e`（去除代理环境变量） | **16 spec / 167 用例全绿**（191.83s）；`run.json` 记 `status: finished`、`platform: linux`；重拍的截图已 `git checkout -- screenshots` 还原 |
