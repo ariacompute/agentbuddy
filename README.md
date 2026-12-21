@@ -82,6 +82,10 @@ interconnection platform.
   daily; the signed installer is matched to the local OS/CPU and a one-click
   verified upgrade restarts the app. Automatic checks can be turned off and a
   version skipped in Settings.
+- The sidebar footer shows the desktop app version and, when the connecting
+  agenthub reports them from its runtime cache via `/healthz`, the agent and
+  dsh versions on the same line (`agent X · dsh Y`). A missing version is left
+  out instead of showing a placeholder.
 
 <div align="right">
 
@@ -308,7 +312,7 @@ remains the authoritative full run.
 ## 📦 Release
 
 Publishes installers through [`.github/workflows/release.yml`](.github/workflows/release.yml).
-Each release has exactly nine assets: the six downloads below, `latest.json`,
+Each release has exactly 9 assets: the 6 downloads below, `latest.json`,
 `latest-gitee.json` and `SHA256SUMS`. There is no separate updater archive,
 no `.sig` asset and no `updater-*.json` on the release page.
 

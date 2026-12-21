@@ -96,7 +96,10 @@ async function waitForChunk(stream, needle, timeoutMs = 4000) {
 
 describe('health, discovery and A2A', () => {
   it('answers /healthz, the agent card and A2A', async () => {
-    expect((await call('GET', '/healthz')).json.version).toBe('e2e-stub-1.0')
+    const health = await call('GET', '/healthz')
+    expect(health.json.version).toBe('e2e-stub-1.0')
+    expect(health.json.agentVersion).toBe('e2e-agent-1.0')
+    expect(health.json.dshVersion).toBe('e2e-dsh-2.0')
     expect((await call('GET', '/.well-known/agent-card.json')).json.name).toBe('e2e-agent')
     const a2a = await call('POST', '/a2a', { body: { jsonrpc: '2.0' } })
     expect(a2a.json.result.id).toBe('task-1')

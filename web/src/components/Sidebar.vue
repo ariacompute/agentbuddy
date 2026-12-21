@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../lib/auth-store.js'
 import { useWorkbenchStore } from '../lib/workbench-store.js'
 import { useCopy } from '../lib/use-copy.js'
-import { getUpgrade } from '../lib/api.js'
+import { getUpgrade, checkHealth } from '../lib/api.js'
 import {
   LayoutDashboard, MessagesSquare, ListChecks, Network, Radio, Plug,
   Settings as Cog, Monitor, CalendarClock, BookOpen, UserRound, FolderOpen,
@@ -25,16 +25,42 @@ const collapsed = ref(false)
 // index.html at request time; in a plain web build the global is absent and the
 // footer version simply stays hidden. Same source/format as LoginView.
 const appVersion = ref('')
+// Runtime versions come from the server's /healthz cache, populated by
+// agenthub from agent-cloud. Empty when the server has none yet.
+const agentVersion = ref('')
+const dshVersion = ref('')
 // One read on mount, not a polling stream: the shell's 24h check updates the
 // state, and the next navigation into the workbench picks it up.
 const upgradeAvailable = ref(false)
-onMounted(async () => {
-  appVersion.value = window.__AGENTBUDDY_VERSION__ || ''
+async function readUpgrade() {
   try {
     const state = await getUpgrade()
     upgradeAvailable.value = state?.status === 'available'
   } catch (e) { /* plain web build has no shell */ }
+}
+async function readHealth() {
+  try {
+    const health = await checkHealth()
+    agentVersion.value = health?.agentVersion || ''
+    dshVersion.value = health?.dshVersion || ''
+  } catch (e) { /* health is optional; leave the version line as the shell stamp */ }
+}
+onMounted(async () => {
+  appVersion.value = window.__AGENTBUDDY_VERSION__ || ''
+  await Promise.all([readUpgrade(), readHealth()])
 })
+
+// Companion runtime versions, e.g. "agent 1.20.0 · dsh 0.2.2-rc.2". These are
+// server data, never translated, and a missing value is left out.
+const componentVersions = computed(() => {
+  const parts = []
+  if (agentVersion.value) parts.push(`agent ${agentVersion.value}`)
+  if (dshVersion.value) parts.push(`dsh ${dshVersion.value}`)
+  return parts.join(' · ')
+})
+
+const versionLabel = computed(() =>
+  [appVersion.value, componentVersions.value].filter(Boolean).join(' · '))
 
 const links = computed(() => [
   { to: '/', label: t('navWorkspace'), icon: LayoutDashboard, badge: 0 },
@@ -85,7 +111,7 @@ const links = computed(() => [
         <span>{{ ts('upgradeBanner') }}</span>
       </router-link>
       <div>{{ auth.user?.displayName || auth.user?.email }}</div>
-      <div v-if="appVersion" class="sidebar-version">{{ appVersion }}</div>
+      <div v-if="versionLabel" class="sidebar-version" :title="versionLabel">{{ versionLabel }}</div>
     </div>
   </aside>
 </template>

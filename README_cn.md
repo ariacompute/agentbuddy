@@ -58,19 +58,21 @@
   任务追踪、审批（HITL 挂起/恢复）、通道（Slack / Teams / Telegram / SMS webhook）、
   连接器（按策略放行的动作）、能力下发（把 MCP 服务与 Skill 手册绑定到智能体，预览解析出的
   能力包并作为一条任务下发），以及语音（录音 → 转写 → 委派）。
-- 「组织」页有「目录 / 拓扑」两个标签：目录保持服务端分页，拓扑把任务真正触达的资产画成图——
+- 「组织」页有「目录 / 拓扑」两个标签：目录保持服务端分页，**拓扑**把任务真正触达的资产画成图——
   2D 手写 SVG 与 3D three.js / WebGL（3D 按需分包），在此基础上还叠加任务流、agent 绑定、
-  任务与其 spans 每 5s 轮询、整份目录约每分钟刷新，以及任务事件实时推送。目录的注册卡片还可
+  任务与其追踪每 5s 轮询、整份目录约每分钟刷新，以及任务事件实时推送。目录的注册卡片还可
   新建与编辑 `kind=model` 模型资源：模拟或 OpenAI 兼容模式、endpoint 与 model id，认证可选
   API 密钥环境变量名或只写不回的直填 API 密钥（编辑时密钥输入留空会保留已存密钥，也可显式
   清除或切到环境变量模式一并清除）。提交前校验必填项与服务端的描述符规则（已知
-  `provider_mode`、`openai_compatible` 的 http(s) `endpoint`、合法环境变量名），
+  `provider_mode`、http(s) `endpoint`（`openai_compatible` 模式必填）、合法环境变量名），
   切离 `openai_compatible` 时丢弃已输入的直填密钥；两个模型凭据错误码
   `credential_encryption_unavailable` / `model_provider_credential_unavailable`
   均有 13 语文案。
 - 自动更新：并发探测 GitHub 与 Gitee，取可用且最快的一源，失败自动切到另一源；启动即查、
   此后每天一次，按本地操作系统与 CPU 架构匹配签名安装包，一键验签升级后重启。设置里可关闭
   自动检查，也可跳过某个版本。
+- 侧边栏左下角显示桌面应用版本，并在所连 agenthub 经 `/healthz` 返回运行时缓存时，把 agent 与
+  dsh 的版本追加在同一行（`agent X · dsh Y`）；缺失的字段直接省略，不显示占位符。
 
 <div align="right">
 
@@ -148,8 +150,8 @@ make build        # 控制台 + 当前平台的安装包
 
 也可完全用 bun 逐步构建（不依赖 `make`）。Tauri 图标由
 `desktop/assets/app-icon.png` 派生，位于 `desktop/src-tauri/icons/`
-（该目录已被 git 忽略，属构建产物，见 `.gitignore`），因此在执行
-`tauri build` / `tauri dev` 前需先运行 `bun run icons`：
+（该目录已被 git 忽略，属构建产物，见 `.gitignore`），因此需先运行
+`bun run icons`，再执行 `tauri build` / `tauri dev`：
 
 ```bash
 cd web && bun install && bun run build  # 构建 web/dist，编译期嵌入二进制
@@ -187,7 +189,7 @@ bash scripts/impeccable.sh URL1 URL2        # 多页面渲染扫描（URL 以空
 ```
 
 [Impeccable](https://impeccable.style)（`impeccable@4.9.1`，精确锁定）检测 UI 反模式与
-WCAG AA 对比度。**源码扫描**是静态的，**只跑正则规则（写法类反模式）；对比度 / 字号 / 触控等元素规则需要解析页面，不在源码扫描里跑**——源码 0 findings 是 undercount，不是合格证明，元素规则由渲染扫描与 `web/tests/style.spec.js` 的单元守卫负责；判定逻辑（`findings.length > 0` 即失败、Chromium 四级回退）抽在 `desktop/scripts/impeccable-gate.mjs`，由 `desktop/tests/impeccable-gate.spec.js` 覆盖。**渲染扫描**驱动 Chromium（从 Playwright 缓存自动发现，
+WCAG AA 对比度。**源码扫描**是静态的，**只跑正则规则**（写法类反模式）；对比度 / 字号 / 触控等元素规则需要解析页面，不在源码扫描里跑——源码 0 findings 是 undercount，不是合格证明，元素规则由渲染扫描与 `web/tests/style.spec.js` 的单元守卫负责；判定逻辑（`findings.length > 0` 即失败、Chromium 四级回退）抽在 `desktop/scripts/impeccable-gate.mjs`，由 `desktop/tests/impeccable-gate.spec.js` 覆盖。**渲染扫描**驱动 Chromium（从 Playwright 缓存自动发现，
 或用 `IMPECCABLE_BROWSER` / `PUPPETEER_EXECUTABLE_PATH` 指定）扫运行中页面。工作台需要后端才能
 越过登录页，因此提供一个 dev-only 夹具页 `/fixture.html`，用真实类名渲染设计系统表面（按钮、卡片、
 消息、状态点、表单、表格），无需后端或登录即可确定性地测对比度 / 字号 / 触控目标；连同它的
@@ -227,20 +229,20 @@ E2E_LIVE_EMAIL=... E2E_LIVE_PASSWORD=... make e2e-live  # 真实 agenthub 全量
 
 #### Windows 本机：从 skipped 到全量
 
-`↓` 是 preflight 跳过，**不是失败**。编排器会把主因与每条失败的前置项打到终端，
+`↓` 是 preflight 跳过，不是失败。编排器会把主因与每条失败的前置项打到终端，
 完整清单写入 `desktop/e2e/artifacts/run.json`。Windows 上通常按下面顺序缺三项：
 
-- `desktop binary`——`cd desktop && bun run test:e2e` 只跑用例，**不装驱动也不构建
-  桌面端**。改用 `make e2e`，它会按 `icons` → `web/dist` → `e2e-isolation` debug
+- `desktop binary`——`cd desktop && bun run test:e2e` 只跑用例，不装驱动也不构建
+  桌面端。改用 `make e2e`，它会按 `icons` → `web/dist` → `e2e-isolation` debug
   二进制的顺序构建。
 - `tauri-driver`——`make e2e` 现在通过 `e2e-tools` 幂等按需安装；也可单独
   `make e2e-tools`。
 - `msedgedriver`——平台驱动不由任何 make target 安装。
 
-最后一项需要**与本机 WebView2 Runtime 版本一致**的 Edge WebDriver（版本见
-`Microsoft Edge` → 关于，或注册表
-`HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`
-的 `pv` 值）。以运行时 `157.0.4341.46` 为例：
+最后一项需要与本机 WebView2 Runtime 版本一致的 Edge WebDriver（版本见
+`Microsoft Edge` → 关于，或读取 `pv` 值，所在注册表键为
+`HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`）。
+以运行时 `157.0.4341.46` 为例：
 
 ```bash
 curl -LO https://msedgedriver.microsoft.com/157.0.4341.46/edgedriver_win64.zip
@@ -273,7 +275,7 @@ WebView2 + msedgedriver 属于 best effort，权威全量仍以 Linux CI 为准�
 与 `SHA256SUMS`。发布页上不再有独立更新包、`.sig` 与 `updater-*.json`。
 
 | 平台          | 便携版                  | 安装包          |
-| ------------- | ----------------------- | --------------- |
+| ------------- | ----------------------- | ---------------- |
 | Linux x86_64  | `linux-x86_64.tar.gz`   | `amd64.deb`     |
 | macOS aarch64 | `macos-aarch64.tar.gz`  | `aarch64.dmg`   |
 | Windows x86_64| `windows-x86_64.zip`    | `x64.msi`       |
@@ -291,7 +293,7 @@ bunx tauri signer generate -w ~/.tauri/agentbuddy.key
 `~/.tauri/agentbuddy.key.pub`。只有 Rust 工具链时也可 `cargo install tauri-cli --version '^2' --locked`
 后用 `cargo tauri signer generate -w ~/.tauri/agentbuddy.key`。
 
-三个值都放仓库 secrets。两个密钥文件本身就是**单行 base64**，直接取文件内容即可：
+三个值都放仓库 secrets。两个密钥文件本身就是单行 base64，直接取文件内容即可：
 
 ```bash
 gh secret set UPDATER_PUBKEY < ~/.tauri/agentbuddy.key.pub
@@ -299,8 +301,8 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/agentbuddy.key
 gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 ```
 
-发布 job 会把公钥同时写进 `src/upgrade/mod.rs` 与 `tauri.conf.json`，随后在 `tauri build` 之前运行
-`desktop/scripts/verify-updater-pubkey.mjs`；两处不一致（或公钥无法验签）会直接中止构建，而不是
+发布 job 会把公钥**同时**写进 `src/upgrade/mod.rs` 与 `tauri.conf.json`，随后先运行
+`desktop/scripts/verify-updater-pubkey.mjs`，再执行 `tauri build`；两处不一致（或公钥无法验签）会直接中止构建，而不是
 等到打包数分钟后才报错。CI 在每次编译前跑同一检查，并要求 git 里两处始终为空。
 
 <div align="right">
@@ -311,7 +313,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 
 ## 🖥 执行环境
 
-「计算机」屏是执行环境控制台的视图：按隔离层分组的后端目录（容器 / 用户态内核 / microVM /
+**「计算机」**屏是执行环境控制台的视图：按隔离层分组的后端目录（容器 / 用户态内核 / microVM /
 进程沙盒 / 平台层 / 远端节点 / off）、每一项的可用性与不可用原因、五指标水位条、带倒计时的租约卡片，
 以及可试跑命令的审计抽屉。全部数据来自 agenthub——桌面端不探测运行时，也不自行判断哪种后端安全。
 每张卡片还带一个**接管**开关（F11.4）：界面明确标注「仅界面状态」，不调用任何端点，因为服务端尚未提供接管通道。
@@ -322,7 +324,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 
 - **不经 shell**——argv 直接执行，只接受白名单里精确匹配的命令名；
 - **一个根目录**——配置的绝对路径之外不可读取、写入或执行；
-- **有界**——unix 下超时终止**整棵进程组**（TERM → 250ms 宽限 → KILL，孙进程无法留下）、
+- **有界**——unix 下超时终止整棵进程组（TERM → 250ms 宽限 → KILL，孙进程无法留下）、
   输出截断、并发数受限；Windows 没有进程组语义，退回只杀直接子进程并如实说明，不假装已清场；
 - **可撤销**——关掉开关立即停止，服务端随即显示离线。
 

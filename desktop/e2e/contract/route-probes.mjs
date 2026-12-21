@@ -14,7 +14,7 @@
 
 export const ROUTE_PROBES = [
   // ---- Health / discovery / A2A ------------------------------------------
-  { method: 'GET', path: '/healthz', expect: { status: 200, keys: ['status', 'auth', 'version'] } },
+  { method: 'GET', path: '/healthz', expect: { status: 200, keys: ['status', 'auth', 'version', 'agentVersion', 'dshVersion'] } },
   { method: 'GET', path: '/.well-known/agent.json', expect: { status: 200, keys: ['protocolVersion'] } },
   { method: 'POST', path: '/a2a', body: {}, expect: { status: 200, keys: ['jsonrpc', 'result'] } },
 

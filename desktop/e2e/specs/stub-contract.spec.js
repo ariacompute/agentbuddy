@@ -94,7 +94,10 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
   it('answers /healthz, /.well-known and /a2a with the shapes the shell consumes', async () => {
     const health = await get('/healthz')
     expect(health.status).toBe(200)
-    expect(health.body).toMatchObject({ status: 'ok', auth: 'session', version: expect.any(String) })
+    expect(health.body).toMatchObject({
+      status: 'ok', auth: 'session', version: expect.any(String),
+      agentVersion: expect.any(String), dshVersion: expect.any(String),
+    })
     const card = await get('/.well-known/agent.json')
     expect(card.status).toBe(200)
     expect(card.body).toHaveProperty('protocolVersion')

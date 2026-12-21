@@ -15,7 +15,7 @@ vi.mock('../src/lib/api.js')
 
 import {
   updateChannel, setConnectorPolicy, runConnectorAction, resumeTask, cancelTask, logout,
-  listChannels, listTasks, getDeliveries, getWorkspace, listThreads, listConnectors,
+  listChannels, listTasks, getDeliveries, getWorkspace, listThreads, listConnectors, checkHealth,
 } from '../src/lib/api.js'
 
 import BrandMark from '../src/components/BrandMark.vue'
@@ -49,6 +49,7 @@ beforeEach(() => {
   getWorkspace.mockResolvedValue({ agents: [] })
   listThreads.mockResolvedValue({ threads: [] })
   listConnectors.mockResolvedValue({ connectors: [] })
+  checkHealth.mockResolvedValue({})
   window.localStorage.clear()
   window.confirm = vi.fn(() => true)
 })
@@ -945,6 +946,40 @@ describe('Sidebar footer', () => {
     await nextTick()
     expect(wrapper.find('.sidebar-version').text()).toBe('v0.4.0@1a2b3c4')
     delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('appends the agent and dsh runtime versions to the shell version line', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({ agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2' })
+    const { wrapper } = mountWith(Sidebar)
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text()).toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2'))
+    expect(wrapper.find('.sidebar-version').attributes('title')).toBe('v0.4.0@1a2b3c4 · agent 1.20.0 · dsh 0.2.2-rc.2')
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('leaves out a runtime version the server did not report', async () => {
+    window.__AGENTBUDDY_VERSION__ = 'v0.4.0@1a2b3c4'
+    checkHealth.mockResolvedValueOnce({ agentVersion: '1.20.0' })
+    const agentOnly = mountWith(Sidebar)
+    await vi.waitFor(() => expect(agentOnly.wrapper.find('.sidebar-version').text()).toBe('v0.4.0@1a2b3c4 · agent 1.20.0'))
+
+    checkHealth.mockResolvedValueOnce({ dshVersion: '0.2.2-rc.2' })
+    const dshOnly = mountWith(Sidebar)
+    await vi.waitFor(() => expect(dshOnly.wrapper.find('.sidebar-version').text()).toBe('v0.4.0@1a2b3c4 · dsh 0.2.2-rc.2'))
+    delete window.__AGENTBUDDY_VERSION__
+  })
+
+  it('shows runtime versions without a desktop app version', async () => {
+    checkHealth.mockResolvedValueOnce({ agentVersion: '1.20.0', dshVersion: '0.2.2-rc.2' })
+    const { wrapper } = mountWith(Sidebar)
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-version').text()).toBe('agent 1.20.0 · dsh 0.2.2-rc.2'))
+  })
+
+  it('hides the version line when /healthz fails and the shell gave no version', async () => {
+    checkHealth.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = mountWith(Sidebar)
+    await flushPromises()
+    expect(wrapper.find('.sidebar-version').exists()).toBe(false)
   })
 })
 

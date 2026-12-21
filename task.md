@@ -3250,3 +3250,31 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `cd web && bun run test:coverage`（Node 22.24） | — | exit 0，四项 100%（16296 语句 / 3349 分支 / 662 函数 / 16296 行） |
 
 > 本机 Node 20.19 跑测试会触发 jsdom 30 / undici 的 `createZstdDecompress` 环境错误（AGENTS.md 已记载，需 Node ≥22.15）；以上测试/覆盖率以 Node 22.24.0 为准。CI 的 impeccable job 未在本机 GitHub Actions 实跑，CI 配置以 YAML 解析校验 + 与本机同命令实跑为依据。
+
+## M76 — 侧边栏同步显示 agent / dsh 运行时版本（2026-12-21）
+
+### 1. 要求
+
+参考 agenthub 最新运行时版本能力，在 agentbuddy 侧边栏左下角同步显示：与桌面应用版本同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（`agent X · dsh Y`）；字段缺失时隐藏对应片段。仅消费 agenthub `/healthz`，不在客户端轮询 agent-cloud，也不改 Rust 环回代理。
+
+### 2. 改动
+
+| 项 | 改动 |
+| --- | --- |
+| 侧边栏 | `web/src/components/Sidebar.vue` 挂载时并行读取 `getUpgrade()` 与 `checkHealth()`；保存 `agentVersion` / `dshVersion`，`componentVersions` 拼接 `agent … · dsh …`，`versionLabel` 与桌面版本同一行用 ` · ` 连接；缺失字段省略，`/healthz` 失败静默保留原版本行。`web/src/style.css` 给 `.sidebar-version` 加单行省略与 `title` 完整文本。 |
+| 单测 | `web/tests/components.spec.js` 新增 4 条：双字段追加、仅单字段/缺失隐藏、无桌面版本戳仍显示运行时版本、`/healthz` 失败且无版本戳时隐藏整行。 |
+| 桌面桩与契约 | `desktop/e2e/stub/fixtures.mjs` 的 `healthz` 补 `agentVersion` / `dshVersion`；`desktop/e2e/contract/route-probes.mjs` 与 `desktop/e2e/specs/stub-contract.spec.js` 断言新键；`desktop/tests/e2e-stub-http.spec.js` 校验桩返回新字段；`desktop/e2e/specs/settings-i18n-theme.spec.js` 在设置页旅程中校验侧边栏显示（stub 与 live 分支）。 |
+| 文档 | `requirements.md` F2.3 补侧边栏运行时版本与缺失隐藏语义；`README.md` / `README_cn.md` 功能列表同步并完成双语逐项对齐（标题层级、表格、代码块、行内代码顺序、强调标记与数字写法）；`desktop/e2e/README.md` 的 `settings-i18n-theme` 覆盖说明更新；`AGENTS.md` 同步 web 用例与覆盖率量级基线。 |
+
+### 3. 校验（本机实跑，Node 22.24.0）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | 47 spec / 1279 用例全绿 |
+| `cd web && bun run test:coverage` | exit 0；四项 100%（16329 语句 / 3368 分支 / 665 函数 / 16329 行） |
+| `cd web && bun run build` | 通过 |
+| `cd desktop && bun run test:coverage` | 全绿；`e2e/**` 与 `scripts/**` 四项 100% |
+| `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | 2 spec 通过 / 14 跳过；24 用例通过（`stub-contract` 18 + `cross-repo-contract` 6）、132 跳过 |
+| `make e2e`（去除代理环境变量） | 16 spec / 156 用例全绿（188.21s）；完整桌面旅程通过；重拍的 32 张截图已 `git checkout -- screenshots` 还原 |
+
+> 本机默认 Node 为 20.19.5；以上提交测试与覆盖率均显式用 Node 22.24.0 运行，避开 jsdom 30 / undici 的 `createZstdDecompress` 环境错误。本轮仅改前端、测试与文档，无 Rust 源码改动。

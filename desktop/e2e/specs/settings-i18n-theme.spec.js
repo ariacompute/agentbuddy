@@ -61,6 +61,8 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
       if (info.backend === 'stub') {
         await waitForText(wd, 'e2e-stub-1.0', info.timeoutMs)
         await waitForText(wd, 'abc1234', info.timeoutMs)
+        await waitForText(wd, 'agent e2e-agent-1.0', info.timeoutMs)
+        await waitForText(wd, 'dsh e2e-dsh-2.0', info.timeoutMs)
       } else {
         // The shared WebView may be in any of the 13 languages (the sweep
         // restores en only in afterEach), so resolve the label in the language
@@ -70,6 +72,8 @@ describe.skipIf(info.skipped)('settings · 13 languages, theme, RTL, a11y', () =
         const health = await proxy.forward('/healthz')
         expect(health.status).toBe(200)
         if (health.body?.version) await waitForText(wd, String(health.body.version), info.timeoutMs)
+        if (health.body?.agentVersion) await waitForText(wd, `agent ${health.body.agentVersion}`, info.timeoutMs)
+        if (health.body?.dshVersion) await waitForText(wd, `dsh ${health.body.dshVersion}`, info.timeoutMs)
       }
     })
   })

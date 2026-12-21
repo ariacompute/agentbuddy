@@ -51,7 +51,7 @@
 |---|---|
 | F2.1 | `GET /api/workspace` → agent 卡片（形象头像、显示名、头衔、健康态）+ 最近活动流 |
 | F2.2 | 待审批分组：`state == input-required` 的任务单独成组，提供「批准 / 拒绝 / 查看」 |
-| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit` |
+| F2.3 | 连接与健康 chip 读 `/healthz` 的 `status` / `auth`（`session` \| `anonymous` \| `disabled`）/ `database`；设置页另显示服务端 `version` 与 `commit`；侧边栏左下角在桌面应用版本后同一行追加 `/healthz` 的 `agentVersion` / `dshVersion`（形如 `agent X · dsh Y`，来自 agenthub 运行时缓存，缺失的字段不渲染） |
 
 ### F3 协作会话 Threads
 
