@@ -13,6 +13,7 @@ import {
   pickTaskWindow,
   themeColors,
 } from '../src/lib/topology.js'
+import { resourceLabel } from '../src/lib/format.js'
 
 const RESOURCES = [
   { id: 'model-1', kind: 'model', name: 'gpt', health: 'healthy' },
@@ -70,6 +71,10 @@ describe('healthOf / nameOf', () => {
     expect(nameOf({ name: 'raw', id: 'x' })).toBe('raw')
     expect(nameOf({ id: 'x' })).toBe('x')
     expect(nameOf(null)).toBe('')
+  })
+
+  it('shares the one display-name definition with the rest of the console', () => {
+    expect(nameOf).toBe(resourceLabel)
   })
 })
 

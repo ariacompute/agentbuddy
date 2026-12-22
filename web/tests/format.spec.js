@@ -121,4 +121,11 @@ describe('format', () => {
     expect(resourceLabel(undefined)).toBe('')
     expect(resourceLabel({})).toBe('')
   })
+
+  it('resourceLabel shows the id for a dangling reference that has no name', () => {
+    // The id fallback lives only here, not in each view: a task may name a
+    // resource that is no longer in the catalogue, and an empty node is worse
+    // than its stable id. agenthub's EffectiveDisplayName() has no such case.
+    expect(resourceLabel({ id: 'deleted-resource' })).toBe('deleted-resource')
+  })
 })

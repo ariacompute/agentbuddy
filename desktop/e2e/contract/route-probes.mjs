@@ -9,9 +9,10 @@
 //
 // `expect.keys` is the envelope the screen destructures (`{ tasks }`);
 // `expect.array` is a bare list, which is what agenthub returns for channels,
-// schedules and deliveries. `stream` marks the four SSE endpoints, which are
-// read for their headers and one frame instead of a JSON body. `form` builds a
-// multipart body: the two upload routes are only reachable that way.
+// schedules and deliveries; `expect.code` pins the machine code of a refusal.
+// `stream` marks the four SSE endpoints, which are read for their headers and
+// one frame instead of a JSON body. `form` builds a multipart body: the two
+// upload routes are only reachable that way.
 
 export const ROUTE_PROBES = [
   // ---- Health / discovery / A2A ------------------------------------------
@@ -99,13 +100,22 @@ export const ROUTE_PROBES = [
   { method: 'POST', path: '/api/resources/resource-1/distribution', body: {}, expect: { status: 200, keys: ['id'] } },
 
   // ---- Channels -----------------------------------------------------------
+  // The published agenthub contract is the source of truth here: the stub is
+  // made to satisfy these probes, never the other way around. Create is 201
+  // with the whole record, delete is 204 with no body, and every owner-scoped
+  // route refuses an unknown id with 404 `channel_not_found`.
   { method: 'GET', path: '/api/channels', expect: { status: 200, array: true } },
-  { method: 'POST', path: '/api/channels', body: { name: 'Probe channel', kind: 'slack' }, expect: { status: 200, keys: ['id'] } },
-  { method: 'PUT', path: '/api/channels/channel-1', body: { name: 'Renamed', enabled: false }, expect: { status: 200, keys: ['id', 'name', 'enabled'] } },
-  { method: 'DELETE', path: '/api/channels/channel-1', expect: { status: 200, keys: ['ok'] } },
+  { method: 'POST', path: '/api/channels', body: { name: 'Probe channel', kind: 'slack' }, expect: { status: 201, keys: ['id', 'kind', 'name', 'enabled', 'config', 'signingKeyEnv', 'threadId', 'ownerId'] } },
+  { method: 'GET', path: '/api/channels/channel-1', expect: { status: 200, keys: ['id', 'kind', 'name', 'enabled', 'config', 'signingKeyEnv', 'threadId', 'ownerId'] } },
+  { method: 'PUT', path: '/api/channels/channel-1', body: { name: 'Renamed', enabled: false }, expect: { status: 200, keys: ['id', 'kind', 'name', 'enabled', 'config', 'signingKeyEnv', 'threadId', 'ownerId'] } },
+  { method: 'DELETE', path: '/api/channels/channel-1', expect: { status: 204 } },
   { method: 'GET', path: '/api/channels/channel-1/deliveries', expect: { status: 200, array: true } },
   { method: 'POST', path: '/api/channels/channel-1/deliveries/delivery-1/retry', body: {}, expect: { status: 200, keys: ['ok', 'id'] } },
   { method: 'POST', path: '/api/channels/channel-1/webhook', body: { text: 'probe' }, expect: { status: 200, keys: ['ok', 'deduplicated'] } },
+  { method: 'GET', path: '/api/channels/channel-missing', expect: { status: 404, code: 'channel_not_found' } },
+  { method: 'PUT', path: '/api/channels/channel-missing', body: { name: 'x' }, expect: { status: 404, code: 'channel_not_found' } },
+  { method: 'DELETE', path: '/api/channels/channel-missing', expect: { status: 404, code: 'channel_not_found' } },
+  { method: 'GET', path: '/api/channels/channel-missing/deliveries', expect: { status: 404, code: 'channel_not_found' } },
 
   // ---- Connectors ---------------------------------------------------------
   { method: 'GET', path: '/api/connectors', expect: { status: 200, keys: ['connectors'] } },

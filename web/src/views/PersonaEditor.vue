@@ -3,6 +3,7 @@ import { onMounted, ref, computed } from 'vue'
 import { useCopy } from '../lib/use-copy.js'
 import { listResources, updateResource } from '../lib/api.js'
 import { errorMessage } from '../lib/errors.js'
+import { resourceLabel } from '../lib/format.js'
 
 const { t } = useCopy('hub')
 const agents = ref([])
@@ -137,7 +138,7 @@ onMounted(load)
       <label class="field">
         <span>{{ t('personaName') }}</span>
         <select v-model="selectedId" @change="onSelect">
-          <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option>
+          <option v-for="a in agents" :key="a.id" :value="a.id">{{ resourceLabel(a) }}</option>
         </select>
       </label>
 

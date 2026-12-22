@@ -716,6 +716,14 @@ add('POST', /^\/api\/resources\/([^/]+)\/distribution$/, (s, ctx, m) => {
 
 // ---- Channels ------------------------------------------------------------
 
+// A channel the caller cannot read is a dedicated agenthub refusal
+// (httputil.CodeChannelNotFound), not the generic `not_found` used by other
+// endpoints. The stub used to answer 200 / {} here, which let a create or a
+// delete look successful against an id that was never there.
+function channelNotFound() {
+  return code('channel_not_found', 404)
+}
+
 add('GET', /^\/api\/channels$/, (s) => json(s.fixtures.channels))
 add('POST', /^\/api\/channels$/, (s, ctx) => {
   const decoded = decodeChannelRequest(ctx)
@@ -733,11 +741,17 @@ add('POST', /^\/api\/channels$/, (s, ctx) => {
   }
   s.fixtures.channels.push(row)
   s.fixtures.deliveries[row.id] = []
-  return json({ id: row.id })
+  // agenthub's handleCreateChannel answers 201 with the whole stored record,
+  // not 200 with a bare id: the console must be exercised against that shape.
+  return json(row, 201)
+})
+add('GET', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
+  const row = find(s.fixtures.channels, m[1])
+  return row ? json(row) : channelNotFound()
 })
 add('PUT', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
   const row = find(s.fixtures.channels, m[1])
-  if (!row) return json({})
+  if (!row) return channelNotFound()
   const decoded = decodeChannelRequest(ctx)
   if (decoded.error) return decoded.error
   const body = decoded.body
@@ -752,11 +766,16 @@ add('PUT', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
   return json(row)
 })
 add('DELETE', /^\/api\/channels\/([^/]+)$/, (s, ctx, m) => {
-  remove(s.fixtures.channels, m[1])
+  const gone = remove(s.fixtures.channels, m[1])
+  if (!gone) return channelNotFound()
   delete s.fixtures.deliveries[m[1]]
-  return json({ ok: true })
+  // agenthub answers 204 with no body after a successful delete.
+  return empty()
 })
-add('GET', /^\/api\/channels\/([^/]+)\/deliveries$/, (s, ctx, m) => json(s.fixtures.deliveries[m[1]] || []))
+add('GET', /^\/api\/channels\/([^/]+)\/deliveries$/, (s, ctx, m) => {
+  if (!find(s.fixtures.channels, m[1])) return channelNotFound()
+  return json(s.fixtures.deliveries[m[1]] || [])
+})
 add('POST', /^\/api\/channels\/([^/]+)\/deliveries\/([^/]+)\/retry$/, (s, ctx, m) => {
   const row = find(s.fixtures.deliveries[m[1]] || [], m[2])
   if (!row) return code('delivery_not_found', 404)

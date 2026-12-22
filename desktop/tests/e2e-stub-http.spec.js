@@ -990,12 +990,18 @@ describe('channels', () => {
     expect(res.json[0]).toMatchObject({ id: 'channel-1', config: { participants: ['agent-1'] } })
   })
 
-  it('creates with defaults, updates, and deletes', async () => {
+  it('creates with 201, reads one, updates with 200 and deletes with 204', async () => {
     const made = await call('POST', '/api/channels', { body: {} })
+    expect(made.status).toBe(201)
+    expect(made.json).toMatchObject({
+      id: expect.any(String), name: 'Channel', kind: 'slack', enabled: false,
+      threadId: '', signingKeyEnv: '', config: {}, ownerId: 'user-e2e',
+    })
     expect(stub.state.fixtures.channels.find((c) => c.id === made.json.id)).toMatchObject({
       name: 'Channel', kind: 'slack', enabled: false, threadId: '', config: {},
     })
     const started = await call('POST', '/api/channels', { body: { name: 'On', kind: 'slack', enabled: true } })
+    expect(started.status).toBe(201)
     expect(stub.state.fixtures.channels.find((c) => c.id === started.json.id)).toMatchObject({ enabled: true })
 
     const full = await call('POST', '/api/channels', {
@@ -1004,16 +1010,40 @@ describe('channels', () => {
         config: { destination: '+1', participants: ['agent-1'] },
       },
     })
+    expect(full.status).toBe(201)
     expect(stub.state.fixtures.channels.find((c) => c.id === full.json.id)).toMatchObject({
       enabled: false, config: { destination: '+1' },
     })
 
-    const updated = await call('PUT', `/api/channels/${made.json.id}`, { body: { name: 'Renamed', enabled: true } })
-    expect(updated.json.name).toBe('Renamed')
-    expect((await call('PUT', '/api/channels/nope', { body: { name: 'x' } })).json).toEqual({})
+    const read = await call('GET', `/api/channels/${made.json.id}`)
+    expect(read.status).toBe(200)
+    expect(read.json).toMatchObject({ id: made.json.id, name: 'Channel' })
 
-    expect((await call('DELETE', `/api/channels/${made.json.id}`)).json).toEqual({ ok: true })
+    const updated = await call('PUT', `/api/channels/${made.json.id}`, { body: { name: 'Renamed', enabled: true } })
+    expect(updated.status).toBe(200)
+    expect(updated.json.name).toBe('Renamed')
+    expect((await call('GET', `/api/channels/${made.json.id}`)).json.name).toBe('Renamed')
+
+    const deleted = await call('DELETE', `/api/channels/${made.json.id}`)
+    expect(deleted.status).toBe(204)
+    expect(deleted.text).toBe('')
     expect(stub.state.fixtures.deliveries[made.json.id]).toBeUndefined()
+  })
+
+  it('refuses an unknown channel with 404 channel_not_found on every read and write', async () => {
+    const read = await call('GET', '/api/channels/nope')
+    expect(read.status).toBe(404)
+    expect(read.json).toEqual({ code: 'channel_not_found' })
+
+    const before = stub.state.fixtures.channels.length
+    const updated = await call('PUT', '/api/channels/nope', { body: { name: 'x' } })
+    expect(updated.status).toBe(404)
+    expect(updated.json).toEqual({ code: 'channel_not_found' })
+
+    const deleted = await call('DELETE', '/api/channels/nope')
+    expect(deleted.status).toBe(404)
+    expect(deleted.json).toEqual({ code: 'channel_not_found' })
+    expect(stub.state.fixtures.channels).toHaveLength(before)
   })
 
   it('refuses channel writes that carry fields agenthub does not decode', async () => {
@@ -1079,11 +1109,20 @@ describe('channels', () => {
 
   it('lists deliveries and retries a failed outbound one', async () => {
     expect((await call('GET', '/api/channels/channel-1/deliveries')).json).toHaveLength(3)
-    expect((await call('GET', '/api/channels/nope/deliveries')).json).toEqual([])
+    const missing = await call('GET', '/api/channels/nope/deliveries')
+    expect(missing.status).toBe(404)
+    expect(missing.json).toEqual({ code: 'channel_not_found' })
 
     const retried = await call('POST', '/api/channels/channel-1/deliveries/delivery-1/retry')
     expect(retried.json).toEqual({ ok: true, id: 'delivery-1' })
     expect(stub.state.fixtures.deliveries['channel-1'][0]).toMatchObject({ status: 'delivered', errorCode: '' })
+  })
+
+  it('answers an empty delivery list for a readable channel with no receipts', async () => {
+    delete stub.state.fixtures.deliveries['channel-1']
+    const res = await call('GET', '/api/channels/channel-1/deliveries')
+    expect(res.status).toBe(200)
+    expect(res.json).toEqual([])
   })
 
   it('refuses to retry an unknown, an inbound or a delivered delivery', async () => {

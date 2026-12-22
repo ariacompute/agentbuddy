@@ -470,6 +470,7 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
       expect(answer.status, label).toBe(probe.expect.status)
       if (probe.expect.null) expect(answer.body, label).toBeNull()
       if (probe.expect.array) expect(Array.isArray(answer.body), label).toBe(true)
+      if (probe.expect.code) expect(answer.body?.code, label).toBe(probe.expect.code)
       for (const key of probe.expect.keys || []) {
         expect(answer.body, `${label} should carry ${key}`).toHaveProperty(key)
       }

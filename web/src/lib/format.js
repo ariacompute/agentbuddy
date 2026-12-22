@@ -8,10 +8,18 @@ export const DASH = '—'
  * when no label was chosen. Persona carries no second display name and no
  * camelCase alias is injected onto the entry: PUT bodies are decoded with
  * DisallowUnknownFields, so an extra key would be refused as bad_request.
+ *
+ * This is the one definition of the rule for the whole console: the topology
+ * projection and every card/picker import it instead of growing a copy.
+ * agenthub's EffectiveDisplayName() stops at `name` — a stored record always
+ * has one. The extra `id` fallback is client-only: a task or span can name a
+ * resource that is no longer in the catalogue, and the graph must still show
+ * something. Keeping that extension here makes it explicit instead of letting
+ * each view decide on its own.
  */
 export function resourceLabel(entry) {
   if (!entry) return ''
-  return entry.display_name || entry.name || ''
+  return entry.display_name || entry.name || entry.id || ''
 }
 
 export function formatBytes(value) {

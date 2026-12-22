@@ -17,6 +17,8 @@
 //   - same from -> to is one edge; a flow edge wins over a binding edge, the
 //     worst status wins, and the newest timestamp wins.
 
+import { resourceLabel as nameOf } from './format.js'
+
 export const KINDS = ['model', 'agent', 'mcp', 'skill', 'cli', 'custom']
 
 export const ACTIVE_STATES = ['submitted', 'working', 'input-required']
@@ -45,9 +47,10 @@ function kindOf(entry) {
   return KINDS.includes(entry?.kind) ? entry.kind : 'custom'
 }
 
-export function nameOf(entry) {
-  return entry?.display_name || entry?.name || entry?.id || ''
-}
+// One rule, one definition: `nameOf` is the topology's name for the shared
+// registry label. Re-exporting it keeps the graph builder and the panel on the
+// same helper as every card and picker without a second fallback chain.
+export { nameOf }
 
 /**
  * Health is a string on the wire, but older fixtures and a few test doubles

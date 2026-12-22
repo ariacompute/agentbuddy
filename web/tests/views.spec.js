@@ -3342,6 +3342,19 @@ describe('PersonaEditor', () => {
   // avatar reference.
   const values = (wrapper) => wrapper.findAll('.persona-value').map((p) => p.text())
 
+  it('shows the registry display name in the agent picker, not the raw name', async () => {
+    listResources.mockResolvedValue({ resources: [
+      { id: 'a1', name: 'planner', display_name: 'Planner', kind: 'agent', persona: {} },
+      { id: 'a2', name: 'scout', kind: 'agent', persona: {} },
+    ] })
+    const { wrapper } = mountWith(PersonaEditor)
+    await flushPromises()
+
+    const options = wrapper.findAll('select')[0].findAll('option')
+    expect(options.map((option) => option.text())).toEqual(['Planner', 'scout'])
+    expect(options.map((option) => option.element.value)).toEqual(['a1', 'a2'])
+  })
+
   it('sends every field the operator typed, including the MBTI and the avatar', async () => {
     const agent = {
       id: 'a1', name: 'Agent', kind: 'agent', health: 'healthy',

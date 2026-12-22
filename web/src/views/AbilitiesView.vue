@@ -7,6 +7,7 @@ import { useAuthStore } from '../lib/auth-store.js'
 import { useCopy } from '../lib/use-copy.js'
 import { errorMessage } from '../lib/errors.js'
 import { healthLabel } from '../lib/use-copy.js'
+import { resourceLabel } from '../lib/format.js'
 import {
   bindingsDiffer, bindingsOf, toggleRef, unresolvedRefs, withBindings,
 } from '../lib/bindings.js'
@@ -70,10 +71,6 @@ const unresolvedSkills = computed(() => unresolvedRefs(draft.value.skills, skill
 function bindingCount(agent) {
   const bindings = bindingsOf(agent)
   return bindings.mcp.length + bindings.skills.length
-}
-
-function agentLabel(agent) {
-  return agent.display_name || agent.name || agent.id
 }
 
 function replaceAgent(record) {
@@ -233,8 +230,8 @@ onMounted(loadCatalogue)
               :aria-current="agent.id === selectedId ? 'true' : undefined"
               @click="selectAgent(agent.id)"
             >
-              <PersonaAvatar :persona="agent.persona" :name="agentLabel(agent)" :size="26" />
-              <span class="agent-name">{{ agentLabel(agent) }}</span>
+              <PersonaAvatar :persona="agent.persona" :name="resourceLabel(agent)" :size="26" />
+              <span class="agent-name">{{ resourceLabel(agent) }}</span>
               <span class="chip">{{ bindingCount(agent) }}</span>
               <span class="health-dot" :data-health="agent.health?.status || agent.health" :title="healthLabel(agent.health?.status)"></span>
             </button>
@@ -277,7 +274,7 @@ onMounted(loadCatalogue)
                         @change="toggle('mcp', item.id)"
                       />
                       <span class="ability-meta">
-                        <strong>{{ agentLabel(item) }}</strong>
+                        <strong>{{ resourceLabel(item) }}</strong>
                         <code class="mono">{{ item.id }}</code>
                       </span>
                     </label>
@@ -298,7 +295,7 @@ onMounted(loadCatalogue)
                         @change="toggle('skills', item.id)"
                       />
                       <span class="ability-meta">
-                        <strong>{{ agentLabel(item) }}</strong>
+                        <strong>{{ resourceLabel(item) }}</strong>
                         <code class="mono">{{ item.id }}</code>
                       </span>
                     </label>
@@ -351,7 +348,7 @@ onMounted(loadCatalogue)
 
               <article v-for="server in pkg.mcp || []" :key="`pkg-${server.id}`" class="pkg-card stack tight">
                 <div class="row row-wrap abilities-head">
-                  <strong>{{ server.display_name || server.name }}</strong>
+                  <strong>{{ resourceLabel(server) }}</strong>
                   <code class="mono">{{ server.id }}</code>
                 </div>
                 <dl class="pkg-fields">
@@ -382,7 +379,7 @@ onMounted(loadCatalogue)
 
               <article v-for="manual in pkg.skills || []" :key="`pkg-${manual.id}`" class="pkg-card stack tight">
                 <div class="row row-wrap abilities-head">
-                  <strong>{{ manual.display_name || manual.name }}</strong>
+                  <strong>{{ resourceLabel(manual) }}</strong>
                   <code class="mono">{{ manual.id }}</code>
                 </div>
                 <dl class="pkg-fields">
