@@ -150,9 +150,9 @@ const mentionCandidates = computed(() => {
   return agentCatalog.value.map((agent) => ({
     id: agent.id,
     token: agent.name || agent.id,
-    // A catalogue entry may carry only its id. Showing an empty row would make
-    // an addressable agent invisible, so the id itself is the last label.
-    label: resourceLabel(agent) || agent.id,
+    // A catalogue entry may carry only its id. `resourceLabel` already falls
+    // back to the id, so an addressable agent never gets an empty row.
+    label: resourceLabel(agent),
     aliases: [...(aliases.get(agent.id) || [])],
   }))
 })
