@@ -45,7 +45,7 @@ export const ROUTE_PROBES = [
   { method: 'DELETE', path: '/api/tasks', expect: { status: 200, keys: ['deleted', 'kept'] } },
   { method: 'GET', path: '/api/tasks/task-1/events', stream: true },
   { method: 'POST', path: '/api/tasks/task-1/cancel', body: {}, expect: { status: 200, keys: ['ok'] } },
-  { method: 'POST', path: '/api/tasks/task-2/resume', body: {}, expect: { status: 200, keys: ['ok'] } },
+  { method: 'POST', path: '/api/tasks/task-2/resume', body: { message: { role: 'user', parts: [{ type: 'text', text: 'approved' }] } }, expect: { status: 200, keys: ['id', 'status'] } },
   { method: 'GET', path: '/api/tasks/task-1', expect: { status: 200, keys: ['id', 'status', 'spans'] } },
   { method: 'GET', path: '/api/tasks/task-1/spans', expect: { status: 200, keys: ['spans'] } },
 

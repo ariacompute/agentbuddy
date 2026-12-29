@@ -3380,3 +3380,36 @@ F17.7（Windows 清场路径零执行）仍沿用，不在本轮范围。
 | `cd desktop && bun run test:coverage`（并行 / 串行） | 四项 **100%**（4137 语句 / 1579–1580 分支 / 294 函数 / 4137 行） |
 | `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | **25 passed / 142 skipped（167）**（`stub-contract` 18 + `cross-repo-contract` 7） |
 | `cd desktop && bun run test:e2e`（去除代理环境变量） | **16 spec / 167 用例全绿**（191.83s）；`run.json` 记 `status: finished`、`platform: linux`；重拍的截图已 `git checkout -- screenshots` 还原 |
+
+## M81 — 同步 agenthub 文件附件能力：任务续答支持文件附件（2026-12-29）
+
+### 1. 要求
+
+参考 agenthub 最近一次「演练场支持文件附件」变更（任务续答接受 `type=file` 分段，来源分内联 base64 与共享文件 URI，拒绝码统一为 `file_too_large` / `file_unsupported` / `file_not_found` / `files_disabled` / `payload_too_large` 等），同步更新 agentbuddy：任务续答请求体改为 agenthub 的 `TaskResumeParams` 形状并支持携带文件附件；桌面 E2E 桩严格解码续答请求并按服务端语义解析附件；补齐 web / desktop 单测、桌面 E2E 与文档。agentbuddy 无演练场页面，因此不新增 `/a2a` 发送面；会话消息附件（F12.2 `[[asset:…]]` 标记）保持原样。
+
+### 2. 改动
+
+| 项 | 改动 |
+| --- | --- |
+| 续答 API | `web/src/lib/api.js` 的 `resumeTask(id, text, parts)` 改为发送 `{ message: { role: 'user', parts } }`（空文本且无附件时 `parts` 为空数组），并在发送前按 64 KiB 请求体上限预检，超限本地抛 `payload_too_large` / 413 不发请求 |
+| 附件纯函数 | 新增 `web/src/lib/attachments.js`：拾取项构造与顺序追加、内联项批量上传为共享文件 URI 项、上传前按 `filesLimit()` 的 `maxBytes` 预检（超限 `file_too_large` 且保留项）、上传失败保留项并记录错误码、分块 base64、`attachmentPart()`（`type=file`，URI / 内联两种）与保序去空的 `buildAttachmentParts()` |
+| 选择器组件 | 新增 `web/src/components/AttachmentPicker.vue`：13 语选择 / 上传 / 上传中 / 提示 / 列表 / 已上传标记 / 移除；上传中禁用拾取、上传、移除；错误经 `errors.js` 本地化；`defineExpose(getAttachments, clear, uploadAll)`；`web/src/style.css` 追加附件样式（单色令牌、逻辑属性、触控目标 ≥44px） |
+| 任务详情 | `web/src/views/TaskTraceView.vue` 审批卡片接入 `AttachmentPicker`：提交时把附件转为 file 分段、成功清空回答与附件、失败显示本地化 `resumeError` 且保留已填回答与附件 |
+| 文案 | `web/src/lib/copy/files-copy.js` 13 语新增 7 个附件键（`attachmentPick` / `attachmentUpload` / `attachmentUploading` / `attachmentHint` / `attachmentLabel` / `attachmentUploaded` / `attachmentRemove`），并把 `fileUnsupported` 文案对齐 agenthub 语义（「不支持该文件类型」） |
+| web 单测 | `web/tests/api.spec.js` 断言新请求体、空批准、文件分段与 64 KiB 本地拒绝；新增 `web/tests/attachments.spec.js` 覆盖纯函数与组件正常 / 失败 / 禁用 / 重入 / 超限 / 清理路径；`web/tests/views.spec.js` 覆盖内联附件续答、共享文件上传后以 URI 续答、拒绝保留回答与附件及无机器码回落 |
+| 桌面桩 | `desktop/e2e/stub/routes.mjs` 的 `POST /api/tasks/{id}/resume` 按 agenthub `TaskResumeParams` 严格解码（未知字段 / 类型错误 / 畸形 JSON → 400 `bad_request`，超 64 KiB → 413 `payload_too_large`）；内联 base64 校验（标准 / 无填充、去空白，非法 → 415 `file_unsupported`）；`uri` 仅接受 `file_<id>` 与 `/api/files/{id}[/content]`（否则 415），未知共享文件 404 `file_not_found`；保留 `task_not_found` / `task_not_resumable` |
+| 契约与桌面 E2E | `desktop/e2e/contract/route-probes.mjs` 续答探针改发真实载荷；`desktop/tests/e2e-stub-http.spec.js` 补严格解码、空 / 纯文本续答、内联与 URI 附件、415 / 404 / 413 与任务状态拒绝；`desktop/e2e/specs/tasks.spec.js` 保留纯文本续答并新增共享文件附件续答旅程 |
+| 文档 | `README.md` / `README_cn.md` 功能列表同步续答附件语义（双语逐项对齐）；`requirements.md` 扩写 F4.3 并新增验收第 55 条；`desktop/e2e/README.md` 更新 16 specs / **168** cases 与 `tasks` 覆盖说明；`AGENTS.md` 同步 web（48 spec / **1322** 用例、16789 语句、3463 分支、678 函数、copy-keys 635 处）与 desktop（27 spec / **541** 用例、4235 语句、1657 分支、300 函数）基线 |
+
+### 3. 校验（本机实跑，Node 22.24.0）
+
+| 项 | 结果 |
+| --- | --- |
+| `cd web && bun run test` | **48 spec / 1322 用例全绿** |
+| `cd web && bun run test:coverage` | exit 0；四项 **100%**（16789 语句 / 3463 分支 / 678 函数 / 16789 行） |
+| `cd web && bun run build` | 通过（主 JS 752.11 kB，gzip 282.52 kB；CSS 43.59 kB；three 753.47 kB） |
+| `cd web && bun run audit` | 0 findings（`[]`） |
+| `cd desktop && bun run test` | **27 spec / 541 用例全绿** |
+| `cd desktop && bun run test:coverage` | **27 spec / 541 用例全绿**；四项 **100%**（4235 语句 / 1657 分支 / 300 函数 / 4235 行） |
+| `cd desktop && E2E_CONTRACT_ONLY=1 bun run test:e2e` | **25 passed / 143 skipped（168）**（`stub-contract` 18 + `cross-repo-contract` 7） |
+| `cd desktop && bun run test:e2e`（去除代理环境变量，重建 `e2e-isolation` 调试二进制） | **16 spec / 168 用例全绿**（175.46s）；新增附件续答旅程通过；重拍的截图已 `git checkout -- screenshots` 还原 |

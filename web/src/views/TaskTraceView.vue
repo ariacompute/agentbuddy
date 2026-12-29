@@ -2,9 +2,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getTask, cancelTask, resumeTask, subscribeTaskEvents } from '../lib/api.js'
 import { useCopy } from '../lib/use-copy.js'
+import { errorMessage } from '../lib/errors.js'
+import { buildAttachmentParts } from '../lib/attachments.js'
 import { formatDuration } from '../lib/format.js'
 import StateDot from '../components/StateDot.vue'
 import ArtifactList from '../components/ArtifactList.vue'
+import AttachmentPicker from '../components/AttachmentPicker.vue'
 import { Ban, Send, ArrowLeft } from 'lucide-vue-next'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -14,6 +17,8 @@ const task = ref(null)
 const loading = ref(true)
 const errorCode = ref(null)
 const answer = ref('')
+const resumeError = ref('')
+const picker = ref(null)
 const acting = ref(false)
 let sub = null
 
@@ -68,7 +73,18 @@ async function cancel() {
 
 async function resume() {
   acting.value = true
-  try { await resumeTask(props.id, answer.value); answer.value = ''; await load() } finally { acting.value = false }
+  resumeError.value = ''
+  try {
+    const parts = await buildAttachmentParts(picker.value.getAttachments())
+    await resumeTask(props.id, answer.value, parts)
+    answer.value = ''
+    picker.value.clear()
+    await load()
+  } catch (e) {
+    resumeError.value = errorMessage(e.code) || e.message || String(e)
+  } finally {
+    acting.value = false
+  }
 }
 
 onMounted(load)
@@ -116,6 +132,8 @@ onUnmounted(() => sub && sub.close())
         <p class="muted" style="font-size:13px">{{ t('approvalBody') }}</p>
         <div class="card stack">
           <textarea v-model="answer" :placeholder="t('resumePlaceholder')" />
+          <AttachmentPicker ref="picker" :disabled="acting" />
+          <p v-if="resumeError" class="banner banner-error" role="alert">{{ resumeError }}</p>
           <div class="row" style="justify-content:flex-end">
             <button class="btn btn-primary btn-sm" :disabled="acting" @click="resume">
               <Send :size="15" /> {{ t('resumeSubmit') }}

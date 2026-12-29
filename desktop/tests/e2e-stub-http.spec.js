@@ -300,14 +300,120 @@ describe('tasks', () => {
     expect(stub.state.fixtures.tasks[0].status.state).toBe('canceled')
     expect(stub.state.sse.events.get('task:task-1').at(-1).event).toBe('task_status_update')
 
-    const resumed = await call('POST', '/api/tasks/task-1/resume')
-    expect(resumed.json).toEqual({ ok: true })
-    expect(stub.state.fixtures.tasks[0].status.state).toBe('working')
+    const resumed = await call('POST', '/api/tasks/task-2/resume', {
+      body: { message: { role: 'user', parts: [{ type: 'text', text: 'approved' }] } },
+    })
+    expect(resumed.status).toBe(200)
+    expect(resumed.json).toMatchObject({ id: 'task-2', status: { state: 'working' } })
+    expect(stub.state.sse.events.get('task:task-2').at(-1).event).toBe('task_status_update')
+
+    // A terminal or already-moving task is not resumable, like the server.
+    const refused = await call('POST', '/api/tasks/task-1/resume', { body: {} })
+    expect(refused.status).toBe(400)
+    expect(refused.json.code).toBe('task_not_resumable')
   })
 
   it('404s a cancel or resume for an unknown task', async () => {
     expect((await call('POST', '/api/tasks/nope/cancel')).status).toBe(404)
-    expect((await call('POST', '/api/tasks/nope/resume')).status).toBe(404)
+    const resume = await call('POST', '/api/tasks/nope/resume')
+    expect(resume.status).toBe(404)
+    expect(resume.json.code).toBe('task_not_found')
+  })
+
+  it('accepts empty and text-only resume messages', async () => {
+    const bodies = [
+      {},
+      { message: {} },
+      { message: { role: 'user', parts: [] } },
+      { message: { role: 'user', parts: [{ type: 'text', text: 'go' }] } },
+    ]
+    for (const body of bodies) {
+      const task = stub.state.fixtures.tasks.find((t) => t.id === 'task-2')
+      task.status.state = 'input-required'
+      const res = await call('POST', '/api/tasks/task-2/resume', { body })
+      expect(res.status).toBe(200)
+      expect(res.json.status.state).toBe('working')
+    }
+  })
+
+  it('decodes TaskResumeParams strictly, like agenthub', async () => {
+    const cases = [
+      ['legacy answer field', { answer: 'approved' }],
+      ['unknown message field', { message: { role: 'user', bogus: 1 } }],
+      ['message not an object', { message: 'approved' }],
+      ['parts not an array', { message: { parts: 'approved' } }],
+      ['part not an object', { message: { parts: [1] } }],
+      ['unknown part field', { message: { parts: [{ type: 'text', text: 'x', bogus: 1 }] } }],
+      ['file part not an object', { message: { parts: [{ type: 'file', file: [] }] } }],
+      ['file part with unknown field', { message: { parts: [{ type: 'file', file: { name: 'a', bogus: 1 } }] } }],
+      ['null body', null],
+      ['scalar body', '5'],
+      ['array body', '[]'],
+      ['malformed json', '{'],
+    ]
+    for (const [name, body] of cases) {
+      const res = await call('POST', '/api/tasks/task-2/resume', { body })
+      expect(res.status, name).toBe(400)
+      expect(res.json.code, name).toBe('bad_request')
+    }
+  })
+
+  it('resolves resume file parts and mirrors the server refusals', async () => {
+    const resume = async (parts) => {
+      const task = stub.state.fixtures.tasks.find((t) => t.id === 'task-2')
+      task.status.state = 'input-required'
+      return call('POST', '/api/tasks/task-2/resume', { body: { message: { role: 'user', parts } } })
+    }
+    const filePart = (file) => [{ type: 'file', file }]
+    const ok = [
+      ['inline padded', filePart({ name: 'a.txt', mimeType: 'text/plain', bytes: 'aGVsbG8=' })],
+      ['inline unpadded', filePart({ bytes: 'aGVsbG8' })],
+      ['inline trimmed', filePart({ bytes: '  aGVsbG8=  ' })],
+      ['uri content', filePart({ uri: '/api/files/file-1/content' })],
+      ['uri bare path', filePart({ uri: '/api/files/file-1' })],
+      ['uri trailing slash', filePart({ uri: '/api/files/file-1/' })],
+      ['uri relative', filePart({ uri: 'api/files/file-1' })],
+    ]
+    for (const [name, parts] of ok) {
+      const res = await resume(parts)
+      expect(res.status, name).toBe(200)
+    }
+    stub.state.fixtures.files.push({ id: 'file_bare', name: 'bare.txt', mime: 'text/plain' })
+    expect((await resume(filePart({ uri: 'file_bare' }))).status).toBe(200)
+
+    const bad = [
+      ['invalid base64', filePart({ bytes: '!!!!' })],
+      ['bad padding', filePart({ bytes: 'ab=' })],
+      ['impossible unpadded length', filePart({ bytes: 'a' })],
+      ['empty file part', filePart({})],
+      ['whitespace only bytes', filePart({ bytes: '   ' })],
+      ['non-string bytes', filePart({ bytes: 5 })],
+      ['blank uri', filePart({ uri: '  ' })],
+      ['remote uri', filePart({ uri: 'https://example.invalid/a' })],
+      ['uri with query', filePart({ uri: '/api/files/file-1?x=1' })],
+      ['file_ id with slash', filePart({ uri: 'file_x/y' })],
+      ['empty file id', filePart({ uri: '/api/files//' })],
+      ['nested file path', filePart({ uri: '/api/files/a/b' })],
+    ]
+    for (const [name, parts] of bad) {
+      const res = await resume(parts)
+      expect(res.status, name).toBe(415)
+      expect(res.json.code, name).toBe('file_unsupported')
+    }
+
+    const missing = await resume(filePart({ uri: '/api/files/nope' }))
+    expect(missing.status).toBe(404)
+    expect(missing.json.code).toBe('file_not_found')
+  })
+
+  it('refuses a resume body over 64 KiB', async () => {
+    const task = stub.state.fixtures.tasks.find((t) => t.id === 'task-2')
+    task.status.state = 'input-required'
+    const res = await call('POST', '/api/tasks/task-2/resume', {
+      body: { message: { role: 'user', parts: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } },
+    })
+    expect(res.status).toBe(413)
+    expect(res.json.code).toBe('payload_too_large')
   })
 })
 

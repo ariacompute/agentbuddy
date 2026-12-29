@@ -4,7 +4,7 @@ Test agentbuddy from the perspective of a real user: launch the packaged debug d
 client, inspect elements, click, type, and read visible text inside the WebView, and
 observe UI changes. We do not call Vue internals, do not read the Pinia store, and do not
 add any new IPC surface. Coverage spans the 16 workbench screens plus desktop-shell
-behaviors, across both happy and error paths, for a total of 16 specs / 167 cases.
+behaviors, across both happy and error paths, for a total of 16 specs / 168 cases.
 
 ## Architecture
 
@@ -151,7 +151,7 @@ real binary it would describe neither this code nor the app.
 
 stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 
-## Case matrix (16 specs / 167 cases)
+## Case matrix (16 specs / 168 cases)
 
 | spec | Coverage | Happy | Error |
 | --- | --- | --- | --- |
@@ -161,7 +161,7 @@ stub fixed credentials: `e2e@example.test` / `agentbuddy-e2e`.
 | `auth` | login, registration, OAuth config render, route guard `?next=` | return to workbench after login, deep-link bounce-back | wrong password, `email_taken`, 401 auth failure must not misreport offline vs disconnected offline banner |
 | `workbench` | F2/F15 agent cards, activity feed, pending approvals | approve / reject / view / new thread | empty state, 5xx banner |
 | `threads` | F3 list, create, @mention, SSE delta, batch delete, clear messages, back link, stop delegating | create / send / select-all delete / clear / back / stop delegating control disappears | cancel second confirm sends no request, list 5xx, `thread_not_found`, unsubscribe `not_found` treated as done, unsubscribe 5xx keeps the control |
-| `tasks` | F4 status filter, trace / spans (server `label` + per-span outcome) / artifacts, clear all, resume / cancel | filter, `{deleted,kept}` banner, cancel, resume | old server 405 → `feature_unavailable`, task not found |
+| `tasks` | F4 status filter, trace / spans (server `label` + per-span outcome) / artifacts, clear all, resume (text and shared-file attachment) / cancel | filter, `{deleted,kept}` banner, cancel, resume | old server 405 → `feature_unavailable`, task not found |
 | `org-channels` | F6/F16 resource create, model resource create/edit with direct API key (preserve on blank, explicit clear), the catalogue's server-side search and paging window, skill manual read-in-place (cache on reopen, missing manual), channel CRUD toggle, delivery receipt retry, the Org screen's topology tab (2D structure, node detail, scope switch, 3D round trip, the 44px hit disc re-measured after a narrowed 3D round trip) | create resource / model resource with validation, key preserve and clear / skill manual open-cache-missing / channel / toggle / retry, `q=` search with its `1–n of n` range, in-use vs catalogue scope, unmount on tab change | resource 5xx, `credential_encryption_unavailable` 503, `delivery_not_retryable` 409 |
 | `abilities` | F20 agent bindings (MCP / Skill), resolved package, delivery, and the SKILL.md a bound record points at | list, select, whole-record PUT save, clear all, deliver → task link, view manual once on demand | `feature_unavailable` delivery, unresolvable binding kept and removable, manual 404 / 400 `invalid_kind` |
 | `connectors` | F7/F19 policy confirm, action catalog, execute, approval queue | native confirm, one-at-a-time fetch, execute park, approve, reject parked action | catalog read failure, approval 409 keeps row, queue 5xx with retry entry |

@@ -2122,6 +2122,70 @@ audio {
   display: none;
 }
 
+/* Shared attachment picker: inline files or shared-file references carried by
+   a task answer. Reuses the monochrome tokens and the 44px button floor. */
+.attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.attach-pick {
+  cursor: pointer;
+}
+
+.attach-pick.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.attachment-hint,
+.attachment-error {
+  margin: 0;
+  font-size: 12px;
+}
+
+.attachment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attachment-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--stroke-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.attachment-name {
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.attachment-size {
+  font-size: 12px;
+}
+
+.attach-remove {
+  min-width: 0;
+  padding: 6px 8px;
+}
+
 .files-drop {
   display: flex;
   flex-direction: column;

@@ -301,7 +301,23 @@ export const getTask = (id) => get(`/api/tasks/${id}`)
 /** One task's trace spans: `{ spans }`. The topology graph draws flow edges from them. */
 export const getTaskSpans = (id) => get(`/api/tasks/${id}/spans`)
 export const cancelTask = (id) => post(`/api/tasks/${id}/cancel`)
-export const resumeTask = (id, answer) => post(`/api/tasks/${id}/resume`, { answer })
+// The control-plane resume handler decodes agenthub's `TaskResumeParams`
+// (`{ message: { role, parts } }`) with a 64 KiB body cap and refuses unknown
+// fields, so the answer travels as a user message with optional file parts —
+// an empty text with no parts still parks the server's "approved" default.
+// Oversized bodies are refused here for the same reason the server would:
+// shipping a megabyte of base64 only to get a 413 back wastes the upload.
+const MAX_RESUME_BODY = 1 << 16
+
+export async function resumeTask(id, text, parts = []) {
+  const messageParts = []
+  if (text) messageParts.push({ type: 'text', text })
+  messageParts.push(...parts)
+  const payload = { message: { role: 'user', parts: messageParts } }
+  const size = new TextEncoder().encode(JSON.stringify(payload)).length
+  if (size > MAX_RESUME_BODY) throw new ApiError('payload_too_large', 413)
+  return post(`/api/tasks/${encodeURIComponent(id)}/resume`, payload)
+}
 /**
  * Deletes the caller's finished task records on the server, with their
  * artifacts, trace and event frames. Runs still in progress are kept, and the

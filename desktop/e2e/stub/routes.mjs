@@ -95,6 +95,61 @@ function channelConfig(value) {
   return {}
 }
 
+// agenthub's resume handler decodes `TaskResumeParams` with
+// `DisallowUnknownFields()` and a 64 KiB body cap, then resolves every file
+// part at the HTTP boundary (`internal/handlers/attachments.go`). Sending the
+// old `{ answer }` envelope, a wrong type, an unknown nested key or an empty
+// file part succeeds against a permissive stub and fails against the server.
+const RESUME_FIELDS = new Set(['id', 'taskId', 'message', 'metadata'])
+const MESSAGE_FIELDS = new Set([
+  'kind', 'role', 'parts', 'messageId', 'taskId', 'contextId', 'sessionId', 'metadata',
+])
+const PART_FIELDS = new Set(['type', 'text', 'file', 'data', 'metadata'])
+const FILE_FIELDS = new Set(['name', 'mimeType', 'bytes', 'uri'])
+const RESUME_MAX_BODY = 1 << 16
+
+const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const hasUnknownField = (value, allowed) => Object.keys(value).some((key) => !allowed.has(key))
+
+function decodeResumeRequest(ctx) {
+  try {
+    const body = JSON.parse(ctx.body.toString('utf8') || '{}')
+    if (!isMap(body) || hasUnknownField(body, RESUME_FIELDS)) return { error: code('bad_request', 400) }
+    if (body.message !== undefined && !isMap(body.message)) return { error: code('bad_request', 400) }
+    const message = body.message || {}
+    if (hasUnknownField(message, MESSAGE_FIELDS)) return { error: code('bad_request', 400) }
+    if (message.parts !== undefined && !Array.isArray(message.parts)) return { error: code('bad_request', 400) }
+    const parts = message.parts || []
+    for (const part of parts) {
+      if (!isMap(part) || hasUnknownField(part, PART_FIELDS)) return { error: code('bad_request', 400) }
+      if (part.type === 'file' && (!isMap(part.file) || hasUnknownField(part.file, FILE_FIELDS))) {
+        return { error: code('bad_request', 400) }
+      }
+    }
+    return { parts }
+  } catch {
+    return { error: code('bad_request', 400) }
+  }
+}
+
+function validBase64(text) {
+  const padded = text.endsWith('=')
+  if (padded ? text.length % 4 !== 0 : text.length % 4 === 1) return false
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(text)
+}
+
+function resumeFileId(raw) {
+  const value = raw.trim()
+  if (!value) return ''
+  if (value.startsWith('file_') && !/[/?#]/.test(value)) return value
+  if (/[?#]/.test(value)) return ''
+  const path = value.startsWith('/') ? value : `/${value}`
+  const cleaned = path.replace(/\/$/, '').replace(/\/content$/, '')
+  if (!cleaned.startsWith('/api/files/')) return ''
+  const id = cleaned.slice('/api/files/'.length)
+  return id && !id.includes('/') ? id : ''
+}
+
 function find(list, id) {
   return list.find((item) => item.id === id || item.ID === id)
 }
@@ -243,11 +298,31 @@ add('POST', /^\/api\/tasks\/([^/]+)\/cancel$/, (s, ctx, m) => {
   return json({ ok: true })
 })
 add('POST', /^\/api\/tasks\/([^/]+)\/resume$/, (s, ctx, m) => {
+  if (ctx.body.length > RESUME_MAX_BODY) return code('payload_too_large', 413)
+  const decoded = decodeResumeRequest(ctx)
+  if (decoded.error) return decoded.error
+  for (const part of decoded.parts) {
+    if (part.type !== 'file') continue
+    const file = part.file
+    const inline = typeof file.bytes === 'string' ? file.bytes.trim() : ''
+    if (inline) {
+      if (!validBase64(inline)) return code('file_unsupported', 415)
+      continue
+    }
+    if (typeof file.uri === 'string') {
+      const id = resumeFileId(file.uri)
+      if (!id) return code('file_unsupported', 415)
+      if (!find(s.fixtures.files, id)) return code('file_not_found', 404)
+      continue
+    }
+    return code('file_unsupported', 415)
+  }
   const row = find(s.fixtures.tasks, m[1])
   if (!row) return code('task_not_found', 404)
+  if (row.status.state !== 'input-required') return code('task_not_resumable', 400)
   row.status.state = 'working'
   pushEvent(s, `task:${m[1]}`, 'task_status_update', { status: { state: 'working' } })
-  return json({ ok: true })
+  return json(row)
 })
 add('GET', /^\/api\/tasks\/([^/]+)\/spans$/, (s, ctx, m) => {
   const row = find(s.fixtures.tasks, m[1])

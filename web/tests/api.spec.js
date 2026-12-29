@@ -361,12 +361,49 @@ describe('api endpoint helpers', () => {
     expect(lastCall()[0]).toBe('/api/tasks/t1/cancel')
     await resumeTask('t1', 'answer')
     expect(lastCall()[0]).toBe('/api/tasks/t1/resume')
-    expect(JSON.parse(lastCall()[1].body)).toEqual({ answer: 'answer' })
+    expect(JSON.parse(lastCall()[1].body)).toEqual({
+      message: { role: 'user', parts: [{ type: 'text', text: 'answer' }] },
+    })
     // Clearing history is one DELETE on the collection, not one per task: the
     // server decides what is finished and keeps the live runs.
     await clearTasks()
     expect(lastCall()[0]).toBe('/api/tasks')
     expect(lastCall()[1].method).toBe('DELETE')
+  })
+
+  it('builds agenthub TaskResumeParams with file parts and an empty approval', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ id: 't1' }))
+    const filePart = { type: 'file', file: { name: 'a.txt', mimeType: 'text/plain', bytes: 'YQ==' } }
+    await resumeTask('t1', '', [filePart])
+    expect(lastCall()[0]).toBe('/api/tasks/t1/resume')
+    expect(JSON.parse(lastCall()[1].body)).toEqual({
+      message: { role: 'user', parts: [filePart] },
+    })
+
+    await resumeTask('t1', 'see attached', [filePart])
+    expect(JSON.parse(lastCall()[1].body)).toEqual({
+      message: { role: 'user', parts: [{ type: 'text', text: 'see attached' }, filePart] },
+    })
+
+    // Leaving the answer empty approves with no parts; the server fills in its
+    // own "approved" text rather than the client inventing one.
+    await resumeTask('t1', '')
+    expect(JSON.parse(lastCall()[1].body)).toEqual({
+      message: { role: 'user', parts: [] },
+    })
+  })
+
+  it('refuses a resume body over the 64 KiB cap without sending it', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ id: 't1' }))
+    await expect(resumeTask('t1', 'x'.repeat(64 * 1024))).rejects.toMatchObject({
+      code: 'payload_too_large',
+      status: 413,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // A body under the cap still goes through.
+    await resumeTask('t1', 'x'.repeat(60 * 1024))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('listResources passes the kind as a query when given', async () => {

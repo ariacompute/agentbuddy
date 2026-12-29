@@ -365,25 +365,133 @@ describe('TaskTraceView', () => {
     expect(wrapper.text()).toContain('fresh output')
   })
 
+  const PARKED = {
+    id: 't1',
+    resourceId: 'A',
+    status: { state: 'input-required' },
+    artifacts: [],
+    spans: [],
+  }
+  const fakeFile = (name, text = 'hello', type = 'text/plain') => {
+    const bytes = Uint8Array.from(Array.from(text, (char) => char.charCodeAt(0)))
+    return {
+      name,
+      size: bytes.length,
+      type,
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    }
+  }
+  async function pickFile(wrapper, file) {
+    const input = wrapper.find('.attachments input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+  }
+  const sendAnswer = (wrapper) =>
+    wrapper.findAll('button').find((b) => b.text().includes('Send answer')).trigger('click')
+
   it('resumes a parked task with the typed answer', async () => {
-    getTask.mockResolvedValue({
-      id: 't1',
-      resourceId: 'A',
-      status: { state: 'input-required' },
-      artifacts: [],
-      spans: [],
-    })
+    getTask.mockResolvedValue(PARKED)
     resumeTask.mockResolvedValue({})
     const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
     await flushPromises()
 
     await wrapper.find('textarea').setValue('go ahead')
-    await wrapper.findAll('button').find((b) => b.text().includes('Send answer')).trigger('click')
+    await sendAnswer(wrapper)
     await flushPromises()
 
-    expect(resumeTask).toHaveBeenCalledWith('t1', 'go ahead')
+    expect(resumeTask).toHaveBeenCalledWith('t1', 'go ahead', [])
     // The answer is consumed: leaving it in the box would send it twice.
     expect(wrapper.find('textarea').element.value).toBe('')
+  })
+
+  it('attaches an inline file to a resumed answer, even without text', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    resumeTask.mockResolvedValue({})
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await pickFile(wrapper, fakeFile('note.txt'))
+    expect(wrapper.text()).toContain('note.txt')
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(resumeTask).toHaveBeenCalledWith('t1', '', [{
+      type: 'file',
+      file: { name: 'note.txt', mimeType: 'text/plain', bytes: 'aGVsbG8=' },
+    }])
+    expect(wrapper.find('.attachment-item').exists()).toBe(false)
+  })
+
+  it('uploads an attachment to shared files and resumes with its file URI', async () => {
+    vi.clearAllMocks()
+    resetFilesLimit()
+    getTask.mockResolvedValue(PARKED)
+    resumeTask.mockResolvedValue({})
+    listFiles.mockResolvedValue({ files: [], maxBytes: 1024 * 1024, backend: 'local' })
+    uploadFile.mockResolvedValue({ id: 'f9', name: 'server.txt', size: 5, mime: 'text/plain' })
+    fileContentUrl.mockReturnValue('/api/files/f9/content')
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await pickFile(wrapper, fakeFile('note.txt'))
+    const upload = wrapper.findAll('button').find((b) => b.text().includes('Upload to shared files'))
+    await upload.trigger('click')
+    await flushPromises()
+    expect(uploadFile).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Uploaded')
+
+    await wrapper.find('textarea').setValue('use this')
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(resumeTask).toHaveBeenCalledWith('t1', 'use this', [{
+      type: 'file',
+      file: { name: 'server.txt', mimeType: 'text/plain', uri: '/api/files/f9/content' },
+    }])
+  })
+
+  it('shows a localised resume refusal and keeps the answer and attachments', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    resumeTask.mockRejectedValue({ code: 'file_too_large' })
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await pickFile(wrapper, fakeFile('note.txt'))
+    await wrapper.find('textarea').setValue('retry me')
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('.banner-error').text()).toBe(errorMessage('file_too_large'))
+    expect(wrapper.find('textarea').element.value).toBe('retry me')
+    expect(wrapper.find('.attachment-item').exists()).toBe(true)
+  })
+
+  it('falls back to the error message when the refusal carries no machine code', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    resumeTask.mockRejectedValue(new Error('offline'))
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('.banner-error').text()).toBe('offline')
+  })
+
+  it('falls back to the error text when it carries neither code nor message', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    resumeTask.mockRejectedValue('plain failure')
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('.banner-error').text()).toBe('plain failure')
   })
 })
 

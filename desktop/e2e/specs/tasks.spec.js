@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import {
-  CSS, cancelDialog, click, confirmDialog, navigateHash, pageFetch, pageText, remount, rootState,
+  CSS, cancelDialog, click, clickContaining, confirmDialog, navigateHash, pageFetch, pageText, remount, rootState,
   step, waitForElement, waitForGone, waitForSelectorText, waitForText, waitFor, tryFind, type,
 } from '../driver/helpers.mjs'
 import { errorMessage, t } from '../driver/selectors.mjs'
@@ -151,6 +151,38 @@ describe.skipIf(info.skipped)('F4 · tasks and traces', () => {
       if (info.backend === 'stub') {
         await waitFor(async () => (await requests()).some((r) => r.path === '/api/tasks/task-2/resume'), 'resume request')
       }
+    })
+  })
+
+  it.skipIf(!fixtures)('an input-required task can be resumed with a shared-file attachment', async () => {
+    await step(wd, 'task-resume-attachment', async () => {
+      await navigateHash(wd, '/tasks/task-2', info.timeoutMs)
+      await waitForElement(wd, CSS, '.attachments input[type="file"]', info.timeoutMs)
+      await wd.execute(`
+        const input = document.querySelector('.attachments input[type="file"]');
+        const file = new File(['hello e2e'], 'notes.txt', { type: 'text/plain' });
+        let assigned = false;
+        try { const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; assigned = input.files.length === 1 } catch (e) { assigned = false }
+        if (!assigned) Object.defineProperty(input, 'files', { value: [file], configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      `)
+      await waitForElement(wd, CSS, '.attachment-item', info.timeoutMs)
+      await clickContaining(wd, t('files', 'attachmentUpload'), { tag: 'button' })
+      if (info.backend === 'stub') {
+        await waitFor(async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/files'), 'attachment upload', info.timeoutMs)
+      }
+      await waitForElement(wd, CSS, '.attachment-item .chip', info.timeoutMs)
+      await type(wd, CSS, 'textarea', 'use the attached note')
+      await click(wd, CSS, '.btn.btn-primary.btn-sm')
+      if (info.backend === 'stub') {
+        await waitFor(
+          async () => (await requests()).some((r) => r.method === 'POST' && r.path === '/api/tasks/task-2/resume' && r.status === 200),
+          'resume request with attachment',
+          info.timeoutMs,
+        )
+      }
+      // A 200 resume reloads the task, which is no longer waiting for input.
+      await waitForGone(wd, CSS, '.attachments', info.timeoutMs)
     })
   })
 

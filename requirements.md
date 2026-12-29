@@ -72,7 +72,7 @@
 |---|---|
 | F4.1 | 状态机 `submitted / working / input-required / completed / failed / canceled / unknown`，以文本标签 + 灰度阶梯呈现 |
 | F4.2 | spans 分层列表（名称、耗时、状态）；artifacts 卡片（文本直展、文件显示大小、音频内联播放） |
-| F4.3 | `input-required` 时提供审批输入与 `POST /api/tasks/{id}/resume`；取消走 `POST /api/tasks/{id}/cancel` |
+| F4.3 | `input-required` 时提供审批输入与 `POST /api/tasks/{id}/resume`；取消走 `POST /api/tasks/{id}/cancel`。**续答带文件附件（M81）**：请求体按 agenthub `TaskResumeParams`（`{ message: { role, parts } }`，text 分段可选 + `type=file` 分段）发送，客户端在发送前按 64 KiB 请求体上限预检（超限本地回 `payload_too_large`，不发网络请求）；附件支持**内联 base64**（`{ name, mimeType, bytes }`，受 64 KiB 上限约束）与**共享文件 URI**（先 `POST /api/files` 上传，再发 `/api/files/{id}/content`）。选择器（`AttachmentPicker`）列出名称 / 大小 / MIME，可移除、可把内联文件批量上传到共享文件并标记「已上传」；服务端拒绝（`file_too_large` / `file_unsupported` / `file_not_found` / `files_disabled` / `payload_too_large` / `forbidden` / `file_store_error`）按机器码 13 语本地化，保留已输入回答与附件以便重试；文案 `attachmentPick` / `attachmentUpload` / `attachmentUploading` / `attachmentHint` / `attachmentLabel` / `attachmentUploaded` / `attachmentRemove` 落在 `files-copy.js` 13 语；桌面桩严格解码续答请求体并复刻服务端附件拒绝（413 / 415 / 404 / 400），`tasks.spec.js` 覆盖纯文本续答与共享文件附件续答。无新增服务端错误码 |
 | F4.4 | 危险操作二次确认 |
 | F4.5 | **清理全部任务（服务端删除）**：Tasks 页在有任务时于页头给出「清理全部」入口（无任务时不渲染，空态仍是既有 `listEmpty`），`BaseDialog` 二次确认真实删除。删除走 **`DELETE /api/tasks`**（agenthub 契约见其 `requirements.md` §15）：只删调用者**已结束**的记录并级联 artifacts / spans / pending / push / events / push_records，在途（submitted / working / input-required / unknown）保留，响应 `{deleted, kept}`。前端**不自认列表已空**，成功后重读 `/api/tasks`；`kept > 0` 时页头横幅说明「{count} 个任务仍在进行，记录已保留」。失败按机器码本地化：弹窗不关、在原处给出原因，且 `clearing` 守卫保证一次确认只发一个请求（按钮同时 disabled，守卫由 `wrapper.vm` 直接调用覆盖）。旧服务端无此路由返回 405，store 归一为 `feature_unavailable`，界面说「服务端未开启」而不是打印 405。13 语 `clearAll` / `clearAllTitle` / `clearAllBody` / `clearAllKept`（`copy-fallback.spec.js` 守卫），触控目标 ≥44px、逻辑属性、单色令牌。无新增错误码 |
 | F4.6 | **详情页返回列表**：`/tasks/:id` 顶部恒显示一个站内返回链接（`RouterLink to="/tasks"`），点击回到 Tasks 列表；文案 `task.backToTasks` 在 `copy/task-copy.js` 13 语全量落地，由 `copy-fallback.spec.js` 守卫。链接在任务加载中 / 读取失败 / 通知深链直达时仍可见，不使用 `history.back()`；复用 `.btn` 与单色令牌，触控目标 ≥44px、焦点环 2px + 2px offset，`ar` 下箭头翻转，布局不引入方向性物理属性。无新增 API 与错误码 |
@@ -604,6 +604,13 @@ M72 补模型凭据 2 条），
    `GET /api/schedules` 的裸数组能画出列表。侧边栏运行时版本行的标签、`stale` / `mixed`
    与 tooltip 的「更新于」在 13 语下走 copy 表，`updatedAt` 按当前语言格式化。
    `copy-fallback.spec.js`、`copy-keys.spec.js` 与桌面 stub 严格解码用例保持全绿。
+55. 任务续答附件（F4.3）：`input-required` 任务可只发文本、只发附件或两者一起续答，请求体为
+   agenthub `TaskResumeParams` 形状（`{ message: { role, parts } }`）；内联文件发 base64（超
+   64 KiB 请求体本地 `payload_too_large` 且不发出请求），共享文件先上传再以 URI 引用；
+   服务端拒绝时按机器码显示 13 语提示且不清空已填回答与附件；`attachment*` 七键 13 语齐全且
+   不等于英文回落；桌面桩与 agenthub 一样严格解码并复刻 413 / 415 / 404 拒绝，`tasks.spec.js`
+   的附件续答旅程通过；`copy-fallback.spec.js`、`copy-keys.spec.js`、接线守卫、样式守卫与
+   v8 覆盖率四项 100% 保持全绿。
 
 ## 7. 自动更新（F19）
 

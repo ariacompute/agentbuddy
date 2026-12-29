@@ -58,7 +58,10 @@ interconnection platform.
 - Agents, threads (single or multi-select delete with a confirmation, a localised
   back link from every thread to the list, and a confirmed "clear all messages"
   action that keeps the thread and its tasks, in all 13 languages),
-  task tracing, approvals (HITL park/resume), channels
+  task tracing, approvals (HITL park/resume, where a resumed answer may carry
+  file attachments — inline base64 under the 64 KiB resume cap or files uploaded
+  to the shared Files store and referenced by URI, with every refusal shown in
+  the current language without clearing the answer or attachments), channels
   (Slack / Teams / Telegram / SMS webhooks), connectors (policy-gated actions),
   abilities (bind MCP servers and skill manuals to an agent, preview the resolved
   package and deliver it as a task), and voice (record → transcribe → delegate).
