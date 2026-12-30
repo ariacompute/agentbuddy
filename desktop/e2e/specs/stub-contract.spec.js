@@ -7,6 +7,7 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import { createHash } from 'node:crypto'
 import { e2eContext } from '../harness/context.mjs'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
+import { RESOURCE_SEARCH_CONTRACT, resourceIds } from '../contract/resource-search-contract.mjs'
 import { ROUTE_PROBES } from '../contract/route-probes.mjs'
 
 const { info } = e2eContext()
@@ -202,6 +203,17 @@ describe.skipIf(info.backend !== 'stub' || !base)('deterministic backend contrac
     const unknown = await get('/api/resources/nope/manual')
     expect(unknown.status).toBe(ERROR_CONTRACT.notFound.status)
     expect(unknown.body.code).toBe(ERROR_CONTRACT.notFound.code)
+  })
+
+  it('searches display_name and refuses capabilities in GET /api/resources?q', async () => {
+    const { displayNameQuery, displayNameId, capabilityQuery } = RESOURCE_SEARCH_CONTRACT.stub
+    const byDisplay = await get(`/api/resources?q=${encodeURIComponent(displayNameQuery)}`)
+    expect(byDisplay.status).toBe(200)
+    expect(resourceIds(byDisplay.body), `q="${displayNameQuery}"`).toEqual([displayNameId])
+
+    const byCapability = await get(`/api/resources?q=${encodeURIComponent(capabilityQuery)}`)
+    expect(byCapability.status).toBe(200)
+    expect(resourceIds(byCapability.body), `q="${capabilityQuery}"`).toEqual([])
   })
 
   it('refuses a create that repeats an id with the shared machine code', async () => {

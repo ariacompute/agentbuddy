@@ -13,11 +13,15 @@
 #                need msedgedriver wired up, which this workflow does not do. The
 #                job also sets E2E_REQUIRE_DESKTOP=1, so a run where preflight
 #                skipped every desktop suite fails instead of reporting green.
-#   • contract-live → checks out agenthub, starts it against a postgres:16
-#                service, and runs the cross-repo error contract with
+#   • contract-live → checks out agenthub (both `main` and the latest published
+#                release tag), starts each against a postgres:16 service, and
+#                runs the cross-repo error + resource-search contract with
 #                E2E_BACKEND=live E2E_CONTRACT_ONLY=1. No WebDriver, no binary:
-#                the contract is plain HTTP. A drift in a status or a machine
-#                code now fails here instead of waiting for a manual audit.
+#                the contract is plain HTTP. A drift in a status, a machine code
+#                or `q` search fails here instead of waiting for a manual audit;
+#                the two legs distinguish "server trunk changed" from "what
+#                released users actually get" (and keep main-only features such
+#                as attachment-to-runner delivery from being advertised early).
 #   • impeccable → front-end design-quality gate. Source scan over web/src
 #                needs no browser; render scan drives the workbench + a dev-only
 #                fixture page through Chrome, with AB_IMPECCABLE_STRICT=1 so a
@@ -412,7 +416,15 @@ jobs:
 
   # ------------------------------- cross-repo error contract (real agenthub)
   contract-live:
-    name: desktop — live agenthub contract
+    name: desktop — live agenthub contract (${{ matrix.server_label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - server_label: main
+            server_ref: main
+          - server_label: published
+            server_ref: ""
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     services:
@@ -446,11 +458,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve the agenthub ref (unreleased trunk vs latest release tag)
+        id: server
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER_REF: ${{ matrix.server_ref }}
+        run: |
+          if [ -n "$SERVER_REF" ]; then
+            echo "ref=$SERVER_REF" >> "$GITHUB_OUTPUT"
+          else
+            tag=$(gh api repos/ariacompute/agenthub/releases/latest --jq .tag_name)
+            case "$tag" in
+              v[0-9]*) echo "ref=$tag" >> "$GITHUB_OUTPUT" ;;
+              *) echo "unexpected release tag: $tag" >&2; exit 1 ;;
+            esac
+          fi
+
       - name: Check out agenthub (the server this contract is written against)
         uses: actions/checkout@v4
         with:
           repository: ariacompute/agenthub
-          ref: main
+          ref: ${{ steps.server.outputs.ref }}
           path: agenthub
 
       - name: Install Go
@@ -515,7 +544,8 @@ jobs:
             echo "run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} (attempt ${GITHUB_RUN_ATTEMPT})"
             echo "commit: ${GITHUB_SHA}"
             echo "job: ${GITHUB_JOB}"
-            echo "server: ariacompute/agenthub@main, ${E2E_SERVER_URL}"
+            echo "server: ariacompute/agenthub@${{ steps.server.outputs.ref }} (${{ matrix.server_label }}), ${E2E_SERVER_URL}"
+            echo "note: 'main' is the unreleased trunk; 'published' is the latest release tag users get"
             echo
             echo '```'
             cat desktop/e2e/artifacts/run.json 2>/dev/null || echo 'no run.json produced'

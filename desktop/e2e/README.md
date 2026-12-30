@@ -237,11 +237,14 @@ Every machine code a stub handler can emit must also exist in `web/src/lib/error
   because a live store starts with no fixture row.
 - live contract-only (`E2E_BACKEND=live E2E_CONTRACT_ONLY=1`): no stub, no WebView, no
   desktop binary. `cross-repo-contract.spec.js` logs in over HTTP with
-  `E2E_LIVE_EMAIL` / `E2E_LIVE_PASSWORD`, creates one uniquely named skill, asserts the
-  `invalid_kind` / `not_found` refusals on both verbs, checks model descriptor refusals
-  and direct-key acceptance (the server needs `AGENTHUB_ENCRYPTION_KEY`; CI sets a fixed
-  e2e key), then deletes the rows. This is what CI's `contract-live` job runs against
-  `ariacompute/agenthub@main`.
+  `E2E_LIVE_EMAIL` / `E2E_LIVE_PASSWORD`, creates uniquely named skills, asserts the
+  `invalid_kind` / `not_found` refusals on both verbs, checks `GET /api/resources?q` finds
+  a resource by its `display_name` but not by `capabilities`, checks model descriptor
+  refusals and direct-key acceptance (the server needs `AGENTHUB_ENCRYPTION_KEY`; CI sets
+  a fixed e2e key), then deletes the rows. This is what CI's `contract-live` job runs
+  against both `ariacompute/agenthub@main` (unreleased trunk) and the latest published
+  release tag; `contract/resource-search-contract.mjs` and
+  `contract/client-payload-contract.mjs` are the shared search and client-write contracts.
 
 ## Screenshot generation (live mode only)
 
@@ -389,8 +392,8 @@ If `tauri-driver` still fails to bind, its own stderr is echoed (and written to
    outside it.
 6. The stub's machine codes are an executable contract, not a comment. A non-agent
    distribution is `400 invalid_kind`, an unknown record is `404 not_found`, on GET and
-   POST alike. `contract/error-contract.mjs` is the single table the stub routes and both
+   POST alike.    `contract/error-contract.mjs` is the single table the stub routes and both
    contract specs read; `cross-repo-contract.spec.js` asserts it against the stub and a
-   real agenthub, and CI's `contract-live` job runs exactly that against
-   `ariacompute/agenthub@main`. A cross-repo drift fails in CI instead of waiting for a
-   manual audit.
+   real agenthub, and CI's `contract-live` job runs exactly that against both
+   `ariacompute/agenthub@main` and the latest published tag. A cross-repo drift fails in
+   CI instead of waiting for a manual audit.

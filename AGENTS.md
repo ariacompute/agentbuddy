@@ -136,7 +136,7 @@ desktop/
   `Cannot read properties of undefined (reading 'bind')` 的 unhandled error 结束（0 用例被执行）。
   新增功能须补**正常 + 异常**双路径用例。
   覆盖率走 `bun run test:coverage`（v8，配置在 `vite.config.js` 的 `test.coverage`，只输出
-  `text-summary` + `text`，不写报告目录），当前基线（48 个 spec、**1322** 条用例）：
+  `text-summary` + `text`，不写报告目录），当前基线（50 个 spec、**1330** 条用例）：
   语句/行 **100%**、分支 **100%**、函数 **100%**（16789 条语句、3463 个分支、678 个函数、16789 行；
   分支数随机器与并发度不同有小幅浮动（本次实测 3463；历史基线 3349 / 3350 / 3357 / 3359 / 3368 / 3375 / 3376 / 3377 / 3378 / 3392 / 3401 / 3402 / 3403），
   不写单值；门禁只钉四项 100%，数字仅作量级记录）；
@@ -207,7 +207,7 @@ desktop/
   经 `GITHUB_ENV` 传递）、`latest-json.mjs`（三腿 collect → manifest → verify，产出恰好 9 个资产）。
   它们跑在三个 CI 主机与 release job 自己的文件上，**工作台测不到**，因此 `desktop/` 自成一个
   Vitest 工程：`vitest.config.js` 的 `coverage.include` 是 `scripts/**/*.mjs` 与
-  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；27 spec / **541** 用例、
+  `e2e/**/*.mjs`，四项   **100%** 并带 `thresholds`（跌破即失败；28 spec / **550** 用例、
   **4235** 语句、**1657** 分支、**300** 函数），`bun run test:coverage` 验，
   CI 的 `scripts` job 不需要 Rust 工具链。分支数随机器与并发度不同有小幅浮动（本次实测 1657；
   历史基线 1418 / 1419 / 1519 / 1520 / 1525 / 1526 / 1527 / 1528 / 1535 / 1579 / 1580 / 1587），不写单值；
@@ -243,21 +243,25 @@ desktop/
   不要让这段逻辑只活在 orchestrator 的分支里。
   `specs/cross-repo-contract.spec.js` 是唯一在 stub 与真 agenthub 上跑同一份断言的 spec
   （`E2E_BACKEND=live E2E_CONTRACT_ONLY=1`，无需 WebDriver/二进制），错误码表在
-  `e2e/contract/error-contract.mjs`；CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`
-  并跑这一组，跨仓库状态码/机器码漂移在 CI 就红，而不是等人工对照。
-- **stub 加路由必须同时加探针**：`e2e/contract/route-probes.mjs` 里一条路由一个探针
-  （方法 + 具体路径 + 断言的状态/信封），`desktop/tests/e2e-route-probes.spec.js` 在无 socket 的
-  情况下比对 `routeKeys()`：漏探针、探针指不到任何路由、或表序把某条路由遮蔽掉（`route()` 是
-  首个命中，`/api/sandboxes/stats` 也符合 `{id}`）都直接红；  `specs/stub-contract.spec.js` 再把
-  82 条探针逐条打到真 socket 上，每条前 `POST /__e2e/reset`。stub 能发出的机器码必须都在
+  `e2e/contract/error-contract.mjs`，资源 `q` 搜索契约在 `e2e/contract/resource-search-contract.mjs`；
+  CI 的 `contract-live` job 检出 `ariacompute/agenthub@main`（**未发布主干，不是发布版**）并跑这一组，
+  `contract-published` job 检出最新已发布标签并跑同一组，跨仓库状态码/机器码/搜索漂移在 CI 就红，
+  而不是等人工对照。
+- **stub 加路由必须同时加探针**：`e2e/contract/route-probes.mjs` 里每条路由至少一个探针
+  （方法 + 具体路径 + 断言的状态/信封；同一路由可再加负例探针，如旧 `{ answer }` 续答必须 400），
+  `desktop/tests/e2e-route-probes.spec.js` 在无 socket 的情况下比对 `routeKeys()`：漏探针、探针指不到
+  任何路由、或表序把某条路由遮蔽掉（`route()` 是首个命中，`/api/sandboxes/stats` 也符合 `{id}`）
+  都直接红；`specs/stub-contract.spec.js` 再把 88 条探针逐条打到真 socket 上，每条前
+  `POST /__e2e/reset`，条数由 `desktop/tests/e2e-route-probes.spec.js` 钉死。stub 能发出的机器码必须都在
   `web/src/lib/errors.js` 的 `CODE_KEYS` 里（`desktop/tests/e2e-contract.spec.js` 静态校验），
   否则界面会掉到机器拼写，而旅程断言「本地化文案」其实断的是拼写。
 - **stub 要说服务端的字段**：span 只发 `label` / `resourceId` / `startAt` / `durationMs` / `status`
   （`hub/trace.go`，没有 `name`），轨迹视图按 `label || name` 渲染、把 `ok` / `error` 映射成
   `completed` / `failed`、其余原样交给样式表；`GET /api/resources` 也要按端点语义支持
   `q` / `kind` / `limit` / `offset` 并回 `{resources,total,counts,health}`（`limit: 0` = 全量，
-  `counts` / `health` 与 kind 过滤无关；`q` 只匹配 `id` / `name` / `description` / `endpoint` /
-  `tags`，`display_name` 与 `capabilities` 只展示、不参与搜索）。`GET /api/channels`、
+  `counts` / `health` 与 kind 过滤无关；`q` 匹配 `id` / `name` / `display_name` / `description` /
+  `endpoint` / `tags`，与已发布 agenthub v1.28.0 的 `matches()` 一致；`capabilities` 只展示、
+  不参与搜索）。`GET /api/channels`、
   `GET /api/channels/{id}/deliveries` 与 `GET /api/schedules` 回裸数组，与 agenthub v1.27.0 一致；
   `/healthz` 回 21 个键（含 `buildNote` / `protocolVersion` / `env` / `mode` / `resources` /
   `health` / `tasks` / `methods` / `legacyMethods` / `pushEnabled` 以及运行时新鲜度）。
@@ -279,6 +283,16 @@ desktop/
   `mock` / `openai_compatible`，其余回 `mock`），条目自身 `provider_mode` 优先、留空才用实例默认值，
   `/__e2e/reset` 会复原。`stub-contract` / `cross-repo-contract`
   与 `desktop/tests/e2e-stub-http.spec.js` 钉住这些语义。
+- **写请求必须过「客户端 ↔ 服务端结构体」守卫**：agenthub 用 `httputil.Decode`
+  （`DisallowUnknownFields`）解码 JSON 写请求，`web/tests/client-payload-contract.spec.js`
+  拿 `desktop/e2e/contract/client-payload-contract.mjs` 里的 v1.28.0 字段集核对 api.js 每个 JSON
+  写载荷；已发布 v1.15.0/v1.16.0 的续答发 `{ answer }` 被 400 静默吞掉，就是少了这条链。
+  stub 的续答解码器与 `route-probes.mjs` 同时钉住正确信封 `{ message: { role, parts } }` 与
+  旧 `{ answer }` 的 400 拒绝；`TaskTraceView.vue` 的 `catch` 保留已填回答与附件并显示本地化原因。
+  **发版顺序是实质要求**：桩复刻的文件分片解析（`internal/handlers/attachments.go`、
+  `hasFilePart`）只存在于 agenthub 未发布主干 `main`，对着已发布 v1.28.0 时附件只进 history
+  不进 agent、纯附件还会被替换成 `"approved"`；必须先发对端再发客户端，
+  CI 的 `contract-live` 用 `main` 与最新已发布标签两条腿把差别显性化。
 - **截图必须拍「证明了是自己那一屏」的屏**：`specs/screenshots.spec.js` 在每次落快门前断言两件事——
   顶栏标题等于该路由在侧栏里的文案（`driver/selectors.mjs` 的 `NAV` 表，13 语同源），详情页
   （`/threads/:id`、`/tasks/:id`）必须出现自己的正文（`.thread`、`.task-page .timeline`）而不是

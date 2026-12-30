@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { e2eContext } from '../harness/context.mjs'
 import { readE2eConfig } from '../harness/config.mjs'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
+import { RESOURCE_SEARCH_CONTRACT, resourceIds } from '../contract/resource-search-contract.mjs'
 
 const { info } = e2eContext()
 const cfg = readE2eConfig()
@@ -18,6 +19,9 @@ const base = info.serverUrl.replace(/\/$/, '')
 
 let cookie = ''
 let skillId = ''
+let displayNameId = ''
+let displayNameQuery = ''
+let capabilityQuery = ''
 const extraIds = []
 
 async function call(path, { method = 'GET', body } = {}) {
@@ -73,6 +77,32 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
     expect([200, 201], `create the temporary skill: ${JSON.stringify(created.body)}`).toContain(created.status)
     skillId = created.body?.id || id
     expect(skillId, 'the created skill must carry an id').toBeTruthy()
+
+    // A resource whose display_name differs from its raw name by a space, and
+    // whose capability appears nowhere else, is what makes `q` drift visible:
+    // seeded catalogues usually have no display_name at all.
+    const token = `e2e-dn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const queries = RESOURCE_SEARCH_CONTRACT.live(token)
+    displayNameQuery = queries.displayName
+    capabilityQuery = queries.capability
+    displayNameId = `e2e-contract-raw-${token}`
+    const named = await call('/api/resources', {
+      method: 'POST',
+      body: {
+        id: displayNameId,
+        kind: 'skill',
+        name: displayNameId,
+        display_name: displayNameQuery,
+        capabilities: [capabilityQuery],
+        version: '1.0.0',
+        health: 'healthy',
+        status: 'approved',
+        visibility: 'public',
+        namespace: 'default',
+      },
+    })
+    expect([200, 201], `create the display-name resource: ${JSON.stringify(named.body)}`).toContain(named.status)
+    extraIds.push(displayNameId)
   })
 
   afterAll(async () => {
@@ -90,6 +120,19 @@ describe.skipIf(!base)('agenthub error contract (stub and live)', () => {
     }
     if (skillId) await call(`/api/resources/${skillId}`, { method: 'DELETE' }).catch(() => {})
     for (const id of extraIds) await call(`/api/resources/${id}`, { method: 'DELETE' }).catch(() => {})
+  })
+
+  it('searches display_name but not capabilities in GET /api/resources?q', async () => {
+    // Published agenthub v1.28.0 includes `DisplayName` in `matches()`. The
+    // stub shares this contract, so a server or stub that drops display_name
+    // from its search fields fails here instead of drifting silently.
+    const byDisplay = await call(`/api/resources?q=${encodeURIComponent(displayNameQuery)}`)
+    expect(byDisplay.status).toBe(200)
+    expect(resourceIds(byDisplay.body), `q="${displayNameQuery}"`).toContain(displayNameId)
+
+    const byCapability = await call(`/api/resources?q=${encodeURIComponent(capabilityQuery)}`)
+    expect(byCapability.status).toBe(200)
+    expect(resourceIds(byCapability.body), `q="${capabilityQuery}"`).not.toContain(displayNameId)
   })
 
   it('refuses a non-agent target as invalid_kind on GET and POST', async () => {

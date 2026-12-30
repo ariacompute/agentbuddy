@@ -213,4 +213,49 @@ describe('desktop E2E driver contract', () => {
       expect(liveContract).toContain(`ERROR_CONTRACT.${key}`)
     }
   })
+
+  it('keeps the display_name search contract in sync across stub, live contract and docs', () => {
+    // Published agenthub v1.28.0 searches display_name (`1d9b734`). Test the
+    // same contract on both backends so a stub that still searches only `name`
+    // cannot drift silently behind the released server again.
+    const shared = readFileSync(join(E2E_ROOT, 'contract', 'resource-search-contract.mjs'), 'utf8')
+    const routes = readFileSync(join(E2E_ROOT, 'stub', 'routes.mjs'), 'utf8')
+    const stubContract = readFileSync(join(specDir, 'stub-contract.spec.js'), 'utf8')
+    const liveContract = readFileSync(join(specDir, 'cross-repo-contract.spec.js'), 'utf8')
+    const agents = readFileSync(fileURLToPath(new URL('../../AGENTS.md', import.meta.url)), 'utf8')
+    expect(routes).toContain('from \'../contract/resource-search-contract.mjs\'')
+    expect(routes).toContain('RESOURCE_SEARCH_FIELDS')
+    expect(shared).toContain("'display_name'")
+    expect(stubContract).toContain('RESOURCE_SEARCH_CONTRACT')
+    expect(liveContract).toContain('RESOURCE_SEARCH_CONTRACT')
+    expect(shared).toContain('v1.28.0')
+    expect(agents).toContain('display_name')
+    expect(agents).not.toContain('display_name` 与 `capabilities` 只展示、不参与搜索')
+  })
+
+  it('pins the client-to-server write payload contract used by the web suite', () => {
+    const contract = readFileSync(join(E2E_ROOT, 'contract', 'client-payload-contract.mjs'), 'utf8')
+    const webGuard = readFileSync(
+      fileURLToPath(new URL('../../web/tests/client-payload-contract.spec.js', import.meta.url)), 'utf8',
+    )
+    expect(contract).toContain("'POST /api/tasks/{id}/resume': ['id', 'taskId', 'message', 'metadata']")
+    expect(contract).toContain('DisallowUnknownFields')
+    expect(webGuard).toContain('client-payload-contract.mjs')
+    expect(webGuard).toContain('toBeUndefined()')
+  })
+
+  it('checks the live contract against both unreleased trunk and the published tag', () => {
+    // A green contract against agenthub@main proves only that the client works
+    // against unreleased code (e.g. attachments.go). The published leg is what
+    // tells us what released users actually get, and keeps main-only features
+    // from being advertised before the server ships them.
+    const ci = readFileSync(fileURLToPath(new URL('../../.github/workflows/ci.yml', import.meta.url)), 'utf8')
+    const agents = readFileSync(fileURLToPath(new URL('../../AGENTS.md', import.meta.url)), 'utf8')
+    expect(ci).toContain('server_label: main')
+    expect(ci).toContain('server_label: published')
+    expect(ci).toContain('releases/latest')
+    expect(ci).toContain('ref: ${{ steps.server.outputs.ref }}')
+    expect(agents).toContain('未发布主干')
+    expect(agents).toContain('attachments.go')
+  })
 })

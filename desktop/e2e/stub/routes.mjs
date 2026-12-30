@@ -3,6 +3,7 @@
 // `drop` scenario can really cut the connection and an SSE handler can keep it.
 import { createHash } from 'node:crypto'
 import { ERROR_CONTRACT } from '../contract/error-contract.mjs'
+import { RESOURCE_SEARCH_FIELDS } from '../contract/resource-search-contract.mjs'
 import { EMPTY_SHAPES, ISO, LATER, SKILL_MANUALS, makeTask } from './fixtures.mjs'
 import { nextId, recordRequest, resetState } from './state.mjs'
 import { pushEvent } from './sse.mjs'
@@ -619,14 +620,15 @@ add('GET', /^\/api\/resources$/, (s, ctx) => {
   const kind = ctx.query.get('kind')
   const q = (ctx.query.get('q') || '').trim().toLowerCase()
   const { limit, offset } = window
-  // The searchable text of one row, matching agenthub's `matches()`: id, name,
-  // description, endpoint and tags. Display name and capabilities are rendered
-  // but deliberately not searched. A whole-record PUT can drop fields, so a
-  // missing value joins as nothing instead of turning the page into a crash.
-  // Each field is tested on its own: joining them would let a phrase match
-  // across a field boundary ("planner breaks") that the server never matches.
+  // The searchable text of one row, matching agenthub's `matches()` as published
+  // in v1.28.0 (`1d9b734`): id, name, display_name, description, endpoint and
+  // tags. Capabilities are rendered but deliberately not searched. A whole-record
+  // PUT can drop fields, so a missing value joins as nothing instead of turning
+  // the page into a crash. Each field is tested on its own: joining them would
+  // let a phrase match across a field boundary ("planner breaks") that the
+  // server never matches.
   const fields = (row) => [
-    row.id, row.name, row.description, row.endpoint, ...(row.tags || []),
+    ...RESOURCE_SEARCH_FIELDS.map((key) => row[key]), ...(row.tags || []),
   ].map((value) => (typeof value === 'string' ? value.toLowerCase() : ''))
   const matches = (row) => !q || fields(row).some((field) => field.includes(q))
   // The kind tabs and the health summary describe the searched catalogue, not

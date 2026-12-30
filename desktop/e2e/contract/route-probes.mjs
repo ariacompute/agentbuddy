@@ -1,5 +1,7 @@
-// One request per route the stub answers, so "the stub stands in for agenthub"
-// is something a test walks through rather than a claim in a comment.
+// At least one request per route the stub answers, so "the stub stands in for
+// agenthub" is something a test walks through rather than a claim in a comment.
+// A route may have extra probes for a refusal shape (e.g. the legacy resume
+// envelope); `probesByRoute()` only requires every route to be hit at least once.
 //
 // Routing is matched, not keyed: every probe names a method and a concrete
 // path, and `probesByRoute()` resolves it against `routes.mjs`'s own patterns.
@@ -46,6 +48,10 @@ export const ROUTE_PROBES = [
   { method: 'GET', path: '/api/tasks/task-1/events', stream: true },
   { method: 'POST', path: '/api/tasks/task-1/cancel', body: {}, expect: { status: 200, keys: ['ok'] } },
   { method: 'POST', path: '/api/tasks/task-2/resume', body: { message: { role: 'user', parts: [{ type: 'text', text: 'approved' }] } }, expect: { status: 200, keys: ['id', 'status'] } },
+  // The released v1.15.0/v1.16.0 client sent `{ answer }`; agenthub's strict
+  // decoder refuses it with 400. Pin the refusal so the stub cannot regress to
+  // accepting the old envelope while the live contract stays green.
+  { method: 'POST', path: '/api/tasks/task-2/resume', body: { answer: 'approved' }, expect: { status: 400, code: 'bad_request' } },
   { method: 'GET', path: '/api/tasks/task-1', expect: { status: 200, keys: ['id', 'status', 'spans'] } },
   { method: 'GET', path: '/api/tasks/task-1/spans', expect: { status: 200, keys: ['spans'] } },
 

@@ -637,8 +637,8 @@ describe('knowledge and resources', () => {
     expect((await call('GET', '/api/resources?limit=0')).json.resources).toHaveLength(4)
 
     // Search is case-insensitive and matches the server's fields only: id,
-    // name, description, endpoint and tags. Display name and capabilities are
-    // rendered by the console but never searched.
+    // name, display_name, description, endpoint and tags (agenthub v1.28.0).
+    // Capabilities are rendered by the console but never searched.
     const searched = await call('GET', '/api/resources?q=REFUND')
     expect(searched.json.resources.map((r) => r.id)).toEqual(['resource-2'])
     expect(searched.json.total).toBe(1)
@@ -648,8 +648,10 @@ describe('knowledge and resources', () => {
     expect(byTag.json.resources.map((r) => r.id)).toEqual(['resource-2'])
     const byEndpoint = await call('GET', '/api/resources?q=agent.invalid')
     expect(byEndpoint.json.resources.map((r) => r.id)).toEqual(['resource-1'])
-    // A display-name-only phrase and a capability-only token stay misses.
-    expect((await call('GET', '/api/resources?q=refund%20skill')).json.resources).toEqual([])
+    // A display-name-only phrase now hits (v1.28.0), while a capability-only
+    // token stays a miss.
+    expect((await call('GET', '/api/resources?q=refund%20skill')).json.resources.map((r) => r.id))
+      .toEqual(['resource-2'])
     expect((await call('GET', '/api/resources?q=create_issue')).json.resources).toEqual([])
     // Fields are searched one at a time, like the server: "planner" is the
     // name and "breaks" starts the description, but no single field carries

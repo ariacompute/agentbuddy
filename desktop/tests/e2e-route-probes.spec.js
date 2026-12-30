@@ -3,6 +3,8 @@
 // spec runs the probes over a real socket; this decides whether the table is
 // complete at all, without a server, so "a new endpoint was added but no test
 // touches it" fails in the cheap suite instead of only in the e2e job.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ROUTE_PROBES, probesByRoute } from '../e2e/contract/route-probes.mjs'
 import { routeKeys } from '../e2e/stub/routes.mjs'
@@ -41,5 +43,15 @@ describe('route probe table', () => {
       if (probe.stream) expect(probe.expect, `${probe.method} ${probe.path}`).toBeUndefined()
       else expect(probe.expect?.status, `${probe.method} ${probe.path}`).toBeTypeOf('number')
     }
+  })
+
+  it('pins the probe count documented in AGENTS.md (88)', () => {
+    // New probe -> this test and AGENTS.md fail together, so the documented
+    // baseline can never silently decay the way 82 -> 87 did.
+    expect(ROUTE_PROBES.length).toBe(88)
+    const agents = readFileSync(
+      fileURLToPath(new URL('../../AGENTS.md', import.meta.url)), 'utf8',
+    )
+    expect(agents).toContain('88 条探针')
   })
 })
