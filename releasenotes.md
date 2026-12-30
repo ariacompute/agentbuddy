@@ -441,6 +441,12 @@ The node lives in the Rust process. The web view only reads its state through
   added one more connection that never stopped reconnecting and made the server
   replay the thread's whole history again. The regression test pins the count —
   after three drops exactly one source is open, and `close()` shuts all of them.
+- **Task-resume file attachments require agenthub ≥ v1.29.0**: older servers
+  (`v1.28.0` and before) only record attached files in history and replace a
+  text-less resume answer with `"approved"`. The console reads `version` from
+  `/healthz` (`lib/server-version.js`), shows a localised 13-language hint and
+  refuses to send an attachment resume against an older server, while text-only
+  resumes keep working. Unknown / dev / stub versions fail open.
 - **The attachment ceiling is read once per run**: `/files` already holds the
   listing, so it records `maxBytes` in `lib/files-limit.js`; the conversation screen
   reuses it instead of pulling the whole listing again for a scalar. 0 and a failed

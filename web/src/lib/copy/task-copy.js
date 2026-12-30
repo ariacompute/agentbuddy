@@ -44,6 +44,7 @@ export const taskCopy = {
     resumeDone: 'The agent picked the answer back up.',
     cancelDone: 'The task was cancelled.',
     resumeFailed: 'That task cannot be resumed in its current state.',
+    resumeAttachmentsUnsupported: 'File attachments on resume require agenthub ≥ v1.29.0; this server only records them in history, not to the agent.',
   },
   zh: {
     title: '任务',
@@ -88,6 +89,7 @@ export const taskCopy = {
     resumeDone: '智能体已带着回答继续。',
     cancelDone: '任务已取消。',
     resumeFailed: '该任务在当前状态下无法继续。',
+    resumeAttachmentsUnsupported: '续答文件附件需要 agenthub ≥ v1.29.0；当前服务端只会把附件记入历史，不会交给智能体。',
   },
   'zh-TW': {
     title: '任務',
@@ -132,6 +134,7 @@ export const taskCopy = {
     resumeDone: '智慧體已帶著回答繼續。',
     cancelDone: '任務已取消。',
     resumeFailed: '該任務在目前狀態下無法繼續。',
+    resumeAttachmentsUnsupported: '續答檔案附件需要 agenthub ≥ v1.29.0；目前伺服器只會把附件記入歷史，不會交給智慧體。',
   },
   es: {
     title: 'Tareas',
@@ -176,6 +179,7 @@ export const taskCopy = {
     resumeDone: 'El agente ha retomado la respuesta.',
     cancelDone: 'La tarea se canceló.',
     resumeFailed: 'Esa tarea no puede continuar en su estado actual.',
+    resumeAttachmentsUnsupported: 'Los archivos adjuntos al reanudar requieren agenthub ≥ v1.29.0; este servidor solo los registra en el historial y no los entrega al agente.',
   },
   fr: {
     title: 'Tâches',
@@ -220,6 +224,7 @@ export const taskCopy = {
     resumeDone: 'L’agent a repris avec votre réponse.',
     cancelDone: 'La tâche a été annulée.',
     resumeFailed: 'Cette tâche ne peut pas reprendre dans son état actuel.',
+    resumeAttachmentsUnsupported: 'Les pièces jointes à la reprise nécessitent agenthub ≥ v1.29.0 ; ce serveur les enregistre seulement dans l’historique et ne les transmet pas à l’agent.',
   },
   de: {
     title: 'Aufgaben',
@@ -264,6 +269,7 @@ export const taskCopy = {
     resumeDone: 'Der Agent hat die Antwort aufgenommen.',
     cancelDone: 'Die Aufgabe wurde abgebrochen.',
     resumeFailed: 'Diese Aufgabe kann im aktuellen Zustand nicht fortgesetzt werden.',
+    resumeAttachmentsUnsupported: 'Dateianhänge beim Fortsetzen erfordern agenthub ≥ v1.29.0; dieser Server speichert sie nur im Verlauf und übergibt sie nicht an den Agenten.',
   },
   it: {
     title: 'Attività',
@@ -308,6 +314,7 @@ export const taskCopy = {
     resumeDone: 'L’agente ha ripreso con la tua risposta.',
     cancelDone: 'L’attività è stata annullata.',
     resumeFailed: 'Questa attività non può riprendere nello stato attuale.',
+    resumeAttachmentsUnsupported: 'Gli allegati nella ripresa richiedono agenthub ≥ v1.29.0; questo server li registra solo nella cronologia e non li consegna all’agente.',
   },
   ru: {
     title: 'Задачи',
@@ -352,6 +359,7 @@ export const taskCopy = {
     resumeDone: 'Агент продолжил работу с вашим ответом.',
     cancelDone: 'Задача отменена.',
     resumeFailed: 'Эту задачу нельзя продолжить в текущем состоянии.',
+    resumeAttachmentsUnsupported: 'Вложения при возобновлении требуют agenthub ≥ v1.29.0; этот сервер лишь сохраняет их в истории и не передаёт агенту.',
   },
   ja: {
     title: 'タスク',
@@ -396,6 +404,7 @@ export const taskCopy = {
     resumeDone: 'エージェントが回答を引き継ぎました。',
     cancelDone: 'タスクを中止しました。',
     resumeFailed: 'このタスクは現在の状態では再開できません。',
+    resumeAttachmentsUnsupported: '再開時のファイル添付には agenthub ≥ v1.29.0 が必要です。このサーバーは履歴に記録するだけでエージェントへ渡しません。',
   },
   ko: {
     title: '작업',
@@ -440,6 +449,7 @@ export const taskCopy = {
     resumeDone: '에이전트가 답변을 이어받았습니다.',
     cancelDone: '작업이 취소되었습니다.',
     resumeFailed: '현재 상태에서는 이 작업을 재개할 수 없습니다.',
+    resumeAttachmentsUnsupported: '재개 시 파일 첨부에는 agenthub ≥ v1.29.0 이 필요합니다. 이 서버는 첨부를 기록에만 남기고 에이전트에 전달하지 않습니다.',
   },
   pt: {
     title: 'Tarefas',
@@ -484,6 +494,7 @@ export const taskCopy = {
     resumeDone: 'O agente retomou com a sua resposta.',
     cancelDone: 'A tarefa foi cancelada.',
     resumeFailed: 'Essa tarefa não pode ser retomada no estado atual.',
+    resumeAttachmentsUnsupported: 'Anexos de arquivo ao retomar exigem agenthub ≥ v1.29.0; este servidor apenas os registra no histórico e não os entrega ao agente.',
   },
   ar: {
     title: 'المهام',
@@ -528,6 +539,7 @@ export const taskCopy = {
     resumeDone: 'استأنف الوكيل العمل بإجابتك.',
     cancelDone: 'تم إلغاء المهمة.',
     resumeFailed: 'لا يمكن متابعة هذه المهمة في حالتها الحالية.',
+    resumeAttachmentsUnsupported: 'تتطلب مرفقات الملفات عند الاستئناف agenthub ≥ v1.29.0؛ هذا الخادم يسجّلها في السجل فقط ولا يمرّرها إلى الوكيل.',
   },
   hi: {
     title: 'कार्य',
@@ -572,5 +584,6 @@ export const taskCopy = {
     resumeDone: 'एजेंट ने आपके उत्तर के साथ काम जारी रखा।',
     cancelDone: 'कार्य रद्द कर दिया गया।',
     resumeFailed: 'इस कार्य को इस स्थिति में जारी नहीं रखा जा सकता।',
+    resumeAttachmentsUnsupported: 'फ़ाइल अटैचमेंट के साथ जारी रखने के लिए agenthub ≥ v1.29.0 आवश्यक है; यह सर्वर उन्हें केवल इतिहास में दर्ज करता है, एजेंट को नहीं देता।',
   },
 }

@@ -11,6 +11,7 @@
 // assertion; changing an existing payload to an unknown key fails the field
 // check. To keep the contract honest, the negative case pins the old `{ answer }`
 // envelope as rejected.
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as api from '../src/lib/api.js'
 import {
@@ -35,6 +36,24 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch
 })
+
+// Every `post` / `put` / `patch` call with a literal path in api.js, with its
+// method, path and whether a second (body) argument was passed.
+const WRITE_CALL = /\b(post|put|patch)\(\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`)\s*(,|\))/g
+
+function apiWriteCalls() {
+  const source = readFileSync(new URL('../src/lib/api.js', import.meta.url), 'utf8')
+  const writes = []
+  for (const match of source.matchAll(WRITE_CALL)) {
+    const [, verb, dq, sq, tpl, next] = match
+    const path = dq ?? sq ?? tpl
+    // `/__shell/*` is the local loopback proxy, not agenthub; bodyless POSTs
+    // have no JSON payload to validate against a server struct.
+    if (next !== ',' || path.startsWith('/__shell/')) continue
+    writes.push({ method: verb.toUpperCase(), path })
+  }
+  return writes
+}
 
 const FILE_PART = { type: 'file', file: { name: 'note.txt', mimeType: 'text/plain', uri: '/api/files/f1/content' } }
 const RESOURCE = { id: 'r1', kind: 'skill', name: 'r1', display_name: 'Shown Skill' }
@@ -94,6 +113,21 @@ describe('client payload ↔ published agenthub struct contract', () => {
       expect(unknownFields(part, RESUME_NESTED_FIELDS.part)).toEqual([])
       if (part.file) expect(unknownFields(part.file, RESUME_NESTED_FIELDS.file)).toEqual([])
     }
+  })
+
+  it('registers a contract entry for every JSON write wrapper in api.js', () => {
+    // The reverse direction of "every contract entry is exercised": without it,
+    // adding a new JSON-body write wrapper while forgetting SERVER_WRITE_FIELDS
+    // leaves the guard green — the exact hole that let `{ answer }` ship.
+    const writes = apiWriteCalls()
+    expect(writes.length).toBeGreaterThan(0)
+    const covered = new Set()
+    for (const { method, path } of writes) {
+      const key = writeContractKey(method, path)
+      expect(key, `${method} ${path} has no published struct contract`).toBeTruthy()
+      covered.add(key)
+    }
+    expect([...covered].sort()).toEqual(Object.keys(SERVER_WRITE_FIELDS).sort())
   })
 
   it('rejects the legacy `{ answer }` payload in the contract checker', () => {

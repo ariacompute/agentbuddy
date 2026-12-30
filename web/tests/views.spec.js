@@ -11,7 +11,7 @@ vi.mock('../src/lib/api.js')
 
 import {
   getWorkspace, listThreads, listTasks, listChannels, listConnectors,
-  getTask, getThread, cancelTask, resumeTask, postThreadMessage,
+  checkHealth, getTask, getThread, cancelTask, resumeTask, postThreadMessage,
   createThread, deleteChannel, createChannel, updateChannel, setConnectorPolicy,
   runConnectorAction, listResources, listComputers, createComputer, listSchedules,
   createSchedule, updateSchedule, deleteSchedule, updateResource, login, register, authConfig, whoami,
@@ -27,6 +27,7 @@ import {
 import { errorMessage } from '../src/lib/errors.js'
 import { resetFilesLimit } from '../src/lib/files-limit.js'
 import { shellCopy } from '../src/lib/copy/shell-copy.js'
+import { taskCopy } from '../src/lib/copy/task-copy.js'
 
 import WorkspaceView from '../src/views/WorkspaceView.vue'
 import TaskListView from '../src/views/TaskListView.vue'
@@ -492,6 +493,79 @@ describe('TaskTraceView', () => {
     await flushPromises()
 
     expect(wrapper.find('.banner-error').text()).toBe('plain failure')
+  })
+
+  it('warns and refuses attachment resume against agenthub < v1.29.0', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    checkHealth.mockResolvedValue({ version: 'v1.28.0' })
+    resumeTask.mockResolvedValue({})
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').text()).toBe(taskCopy.en.resumeAttachmentsUnsupported)
+
+    await pickFile(wrapper, fakeFile('note.txt'))
+    await wrapper.find('textarea').setValue('keep this')
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    // Without attachments.go the server would only record the file in history
+    // and replace a text-less answer with "approved": refuse with a readable
+    // hint instead of silently shipping a no-op.
+    expect(resumeTask).not.toHaveBeenCalled()
+    expect(wrapper.find('.banner-error').text()).toBe(taskCopy.en.resumeAttachmentsUnsupported)
+    expect(wrapper.find('textarea').element.value).toBe('keep this')
+  })
+
+  it('still allows a text-only resume against agenthub < v1.29.0', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    checkHealth.mockResolvedValue({ version: 'v1.28.0' })
+    resumeTask.mockResolvedValue({})
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('go ahead')
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(resumeTask).toHaveBeenCalledWith('t1', 'go ahead', [])
+  })
+
+  it('allows attachment resume against agenthub >= v1.29.0 without a hint', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    checkHealth.mockResolvedValue({ version: 'v1.29.0' })
+    resumeTask.mockResolvedValue({})
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    await pickFile(wrapper, fakeFile('note.txt'))
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(resumeTask).toHaveBeenCalledWith('t1', '', [{
+      type: 'file',
+      file: { name: 'note.txt', mimeType: 'text/plain', bytes: 'aGVsbG8=' },
+    }])
+  })
+
+  it('fails open when the health probe cannot report a version', async () => {
+    vi.clearAllMocks()
+    getTask.mockResolvedValue(PARKED)
+    checkHealth.mockRejectedValue(new Error('offline'))
+    resumeTask.mockResolvedValue({})
+    const { wrapper } = mountWith(TaskTraceView, { props: { id: 't1' } })
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    await pickFile(wrapper, fakeFile('note.txt'))
+    await sendAnswer(wrapper)
+    await flushPromises()
+
+    expect(resumeTask).toHaveBeenCalledTimes(1)
   })
 })
 

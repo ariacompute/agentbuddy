@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { getTask, cancelTask, resumeTask, subscribeTaskEvents } from '../lib/api.js'
+import { checkHealth, getTask, cancelTask, resumeTask, subscribeTaskEvents } from '../lib/api.js'
 import { useCopy } from '../lib/use-copy.js'
 import { errorMessage } from '../lib/errors.js'
 import { buildAttachmentParts } from '../lib/attachments.js'
+import { supportsResumeAttachments } from '../lib/server-version.js'
 import { formatDuration } from '../lib/format.js'
 import StateDot from '../components/StateDot.vue'
 import ArtifactList from '../components/ArtifactList.vue'
@@ -18,6 +19,7 @@ const loading = ref(true)
 const errorCode = ref(null)
 const answer = ref('')
 const resumeError = ref('')
+const serverVersion = ref(null)
 const picker = ref(null)
 const acting = ref(false)
 let sub = null
@@ -27,6 +29,7 @@ const ORDER = { submitted: 0, working: 1, 'input-required': 1, completed: 2, fai
 const state = computed(() => task.value?.status?.state)
 const isWaiting = computed(() => state.value === 'input-required')
 const isActive = computed(() => ['submitted', 'working'].includes(state.value))
+const attachmentsSupported = computed(() => supportsResumeAttachments(serverVersion.value))
 const spans = computed(() => task.value?.spans || [])
 
 // The server's span carries `label` (hub/trace.go); older builds sent `name`.
@@ -50,6 +53,15 @@ async function load() {
   loading.value = true
   try {
     task.value = await getTask(props.id)
+    // Attachments on resume only reach the agent on agenthub >= v1.29.0.
+    // A health probe failure leaves the capability unknown (fail open), so a
+    // transient /healthz error never disables text-only resumes.
+    try {
+      const health = await checkHealth()
+      serverVersion.value = health?.version || null
+    } catch {
+      serverVersion.value = null
+    }
     subscribe()
   } catch (e) {
     errorCode.value = e.code
@@ -76,6 +88,10 @@ async function resume() {
   resumeError.value = ''
   try {
     const parts = await buildAttachmentParts(picker.value.getAttachments())
+    if (parts.length && !attachmentsSupported.value) {
+      resumeError.value = t('resumeAttachmentsUnsupported')
+      return
+    }
     await resumeTask(props.id, answer.value, parts)
     answer.value = ''
     picker.value.clear()
@@ -133,6 +149,7 @@ onUnmounted(() => sub && sub.close())
         <div class="card stack">
           <textarea v-model="answer" :placeholder="t('resumePlaceholder')" />
           <AttachmentPicker ref="picker" :disabled="acting" />
+          <p v-if="!attachmentsSupported" class="banner" role="status">{{ t('resumeAttachmentsUnsupported') }}</p>
           <p v-if="resumeError" class="banner banner-error" role="alert">{{ resumeError }}</p>
           <div class="row" style="justify-content:flex-end">
             <button class="btn btn-primary btn-sm" :disabled="acting" @click="resume">
